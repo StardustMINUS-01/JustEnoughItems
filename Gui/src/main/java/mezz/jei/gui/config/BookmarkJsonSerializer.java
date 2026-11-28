@@ -168,6 +168,9 @@ public final class BookmarkJsonSerializer {
 			}
 
 			BookmarkGroup sharedGroup = snapshot.group();
+			if (bookmarkList.isFavoritesChapter()) {
+				return bookmarkList.importFavoriteGroup(sharedGroup, snapshot.bookmarks());
+			}
 			int groupId = bookmarkList.createGroup(sharedGroup.title());
 			bookmarkList.addGroupFromConfig(new BookmarkGroup(
 				groupId,

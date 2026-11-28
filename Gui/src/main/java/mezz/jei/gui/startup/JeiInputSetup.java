@@ -3,12 +3,11 @@ package mezz.jei.gui.startup;
 import com.google.gson.JsonElement;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DynamicOps;
+import mezz.jei.gui.favorites.FavoriteRecipeStore;
 import mezz.jei.api.recipe.IFocusFactory;
 import mezz.jei.api.recipe.IRecipeManager;
-import mezz.jei.gui.bookmarks.BookmarkIngredientKey;
 import mezz.jei.gui.bookmarks.hotkeys.BookmarkAutoCraftingRunner;
 import mezz.jei.gui.config.BookmarkConfigEntry;
-import mezz.jei.gui.input.FocusedRecipe;
 import mezz.jei.gui.input.InteractiveTooltipController;
 import mezz.jei.gui.input.handlers.BookmarkInputHandler;
 import mezz.jei.gui.input.handlers.ChatLinkInputHandler;
@@ -78,8 +77,7 @@ public record JeiInputSetup(GuiInputScene scene, ClientInputHandler handler) {
 	public record ForkInputs(
 		IRecipeManager recipeManager,
 		BookmarkAutoCraftingRunner autoCraftingRunner,
-		Function<FocusedRecipe, Optional<Integer>> favoriteTreeSaver,
-		Function<BookmarkIngredientKey, Optional<FocusedRecipe>> favoriteRecipeLookup,
+		Function<FavoriteRecipeStore.Entry, Optional<Integer>> favoriteTreeSaver,
 		Codec<BookmarkConfigEntry> bookmarkEntryCodec,
 		DynamicOps<JsonElement> bookmarkRegistryOps,
 		ScrollStep scrollStep
@@ -172,7 +170,7 @@ public record JeiInputSetup(GuiInputScene scene, ClientInputHandler handler) {
 			CheatInputHandler cheatInputHandler = new CheatInputHandler(focusSource, clientConfig, ingredientManager, toggleState, serverConnection, forkInputs.scrollStep());
 			BookmarkInputHandler bookmarkInputHandler = new BookmarkInputHandler(
 				focusSource, bookmarkList, bookmarkOverlay, ingredientManager, serverConnection, forkInputs.autoCraftingRunner(),
-				forkInputs.favoriteTreeSaver(), forkInputs.favoriteRecipeLookup(), inputScene, clientConfig, recipesGui,
+				forkInputs.favoriteTreeSaver(), inputScene, clientConfig, recipesGui,
 				forkInputs.bookmarkEntryCodec(), forkInputs.bookmarkRegistryOps()
 			);
 			IngredientShortcutInputHandler ingredientShortcuts = new IngredientShortcutInputHandler(

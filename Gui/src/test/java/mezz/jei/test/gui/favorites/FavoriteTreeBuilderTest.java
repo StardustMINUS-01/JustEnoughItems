@@ -414,9 +414,9 @@ public class FavoriteTreeBuilderTest {
 	@Test
 	public void usesStoredSelection() {
 		FavoriteRecipeStore store = new FavoriteRecipeStore();
-		store.setGeneratedFavorite(key("ingot"), PLATE);
+
 		store.setFavorite(
-			key("plate"),
+			key("ingot"),
 			PLATE,
 			Map.of(0, new FavoriteRecipeStore.FavoriteSlotInput(
 				key("glass"),

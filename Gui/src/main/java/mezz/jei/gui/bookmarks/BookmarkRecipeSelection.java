@@ -148,7 +148,7 @@ public final class BookmarkRecipeSelection {
 		var after = selections.selectedKeys();
 		List<Choice> choices = inputs.entrySet().stream().map(entry -> {
 				Binding binding = entry.getValue();
-				return new Choice(binding.source().index(), binding.source().selectedKey(), after.get(entry.getKey()), binding.amount());
+				return new Choice(binding.source().index(), binding.source().selectedKey(), after.get(entry.getKey()), binding.amount(), entry.getKey());
 			})
 			.toList();
 		if (!bookmarks.applyRecipeInputChoices(choices)) {
@@ -163,6 +163,10 @@ public final class BookmarkRecipeSelection {
 		return manager.createTypedIngredient(ingredient.getType(), value, false).orElse(ingredient);
 	}
 
-	public record Choice(int sourceIndex, BookmarkIngredientKey before, BookmarkIngredientKey after, long amount) {}
+	public record Choice(int sourceIndex, BookmarkIngredientKey before, BookmarkIngredientKey after, long amount, int inputSlot) {
+		public Choice(int sourceIndex, BookmarkIngredientKey before, BookmarkIngredientKey after, long amount) {
+			this(sourceIndex, before, after, amount, -1);
+		}
+	}
 	private record Binding(RecipeChainInput source, long amount, List<ITypedIngredient<?>> candidates) {}
 }

@@ -58,9 +58,11 @@ public final class BookmarkConfigEntryCodec {
 			Codec.intRange(1, Integer.MAX_VALUE).fieldOf("id").forGetter(BookmarkChapter::id),
 			Codec.STRING.optionalFieldOf("title", "").forGetter(BookmarkChapter::title),
 			Codec.intRange(0, Integer.MAX_VALUE).optionalFieldOf("page", 0).forGetter(BookmarkChapter::page),
-			Codec.BOOL.optionalFieldOf("active", false).forGetter(BookmarkChapter::active)
+			Codec.BOOL.optionalFieldOf("active", false).forGetter(BookmarkChapter::active),
+			Codec.BOOL.optionalFieldOf("favorites", false).forGetter(BookmarkChapter::favorites),
+			Codec.BOOL.optionalFieldOf("favoritesMigrated", false).forGetter(BookmarkChapter::favoritesMigrated)
 		)
-		.apply(instance, (type, id, title, page, active) -> new BookmarkChapter(id, title, page, active)));
+		.apply(instance, (type, id, title, page, active, favorites, migrated) -> new BookmarkChapter(id, title, page, active, favorites, migrated)));
 
 	public static Codec<BookmarkConfigEntry> create(
 		ICodecHelper codecHelper,
@@ -82,6 +84,10 @@ public final class BookmarkConfigEntryCodec {
 					return DataResult.success(Pair.of(normalizeIngredientBookmark(entry.bookmark(), ingredientManager), encodedForkData));
 				}
 			);
+		var favoriteCodec = FavoriteRecipeJsonSerializer.create(codecHelper, ingredientManager);
+		bookmarkEntryCodec = Codec.pair(bookmarkEntryCodec, favoriteCodec.optionalFieldOf("preferredRecipe").codec())
+			.xmap(pair -> pair.getFirst().withFavorite(pair.getSecond().orElse(null)),
+				entry -> Pair.of(entry, Optional.ofNullable(entry.favorite())));
 		Codec<BookmarkConfigEntry> contentCodec = Codec.either(GROUP_CODEC, bookmarkEntryCodec)
 			.xmap(
 				either -> either.map(BookmarkConfigEntry::group, entry -> entry),

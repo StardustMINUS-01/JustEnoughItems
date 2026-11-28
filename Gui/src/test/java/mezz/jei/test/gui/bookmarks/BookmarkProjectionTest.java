@@ -1,6 +1,9 @@
 package mezz.jei.test.gui.bookmarks;
 
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
+import mezz.jei.gui.favorites.FavoriteRecipeStore;
+import mezz.jei.gui.config.BookmarkConfigEntry;
+import mezz.jei.api.gui.IRecipeLayoutDrawable;
 import mezz.jei.api.ingredients.IIngredientHelper;
 import mezz.jei.api.ingredients.IIngredientType;
 import mezz.jei.api.ingredients.ITypedIngredient;
@@ -8,6 +11,9 @@ import mezz.jei.api.ingredients.subtypes.UidContext;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.runtime.IIngredientManager;
 import mezz.jei.common.ingredients.TypedIngredient;
+import mezz.jei.gui.bookmarks.RecipeBookmark;
+import mezz.jei.gui.bookmarks.RecipeLayoutProjection;
+import mezz.jei.gui.bookmarks.IngredientBookmark;
 import mezz.jei.gui.bookmarks.BookmarkIngredientKey;
 import mezz.jei.gui.bookmarks.BookmarkItemMetadata;
 import mezz.jei.gui.bookmarks.BookmarkItemMetadataFactory;
@@ -29,9 +35,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
 import java.util.stream.Collectors;
 
 import static mezz.jei.test.gui.fixtures.ItemStackIngredientTestFixtures.ingredientManager;
@@ -47,6 +56,126 @@ public class BookmarkProjectionTest {
 	public static void bootstrap() {
 		SharedConstants.tryDetectVersion();
 		Bootstrap.bootStrap();
+	}
+
+	@Test
+	public void editsIndependentOutputPreferencesAcrossChapters() {
+		var book = book();
+		var normal = book.createChapter();
+		book.selectChapter(normal);
+		book.rememberChapterPage(3);
+		var layout = layout(new Object(), List.of(List.of(item(Items.GLASS), item(Items.SAND))),
+			List.of(List.of(item(Items.IRON_INGOT)), List.of(item(Items.GOLD_INGOT))));
+		var iron = createKey(item(Items.IRON_INGOT));
+		var gold = createKey(item(Items.GOLD_INGOT));
+		var glass = createKey(item(Items.GLASS));
+		var sand = createKey(item(Items.SAND));
+		var slot = new FavoriteRecipeStore.FavoriteSlotInput(glass, List.of(glass, sand));
+		Assertions.assertTrue(book.upsertFavorite(layout, iron, Map.of(0, slot)));
+		Assertions.assertTrue(book.upsertFavorite(layout, gold, Map.of(0, slot)));
+		Assertions.assertEquals(normal, book.getActiveChapterId());
+		Assertions.assertEquals(3, book.getChapterPage());
+		Assertions.assertTrue(book.getBookmarks().isEmpty());
+		int favorites = book.getChapters().getFirst().id();
+		book.selectChapter(favorites);
+		book.renameChapter(favorites, "Preferred");
+		Assertions.assertFalse(book.deleteChapter(favorites));
+		var input = book.getBookmarks().stream().filter(row -> book.getBookmarkMetadata(row).type() == BookmarkItemType.INGREDIENT)
+			.filter(row -> book.getFavoriteBinding(row).orElseThrow().target().equals(iron)).findFirst().orElseThrow();
+		Assertions.assertTrue(book.selectBookmarkPermutation(input, sand, false).isPresent());
+		Assertions.assertEquals(sand, book.getFavoriteRecipes().getManualEntry(iron).orElseThrow().inputs().get(0).selected());
+		Assertions.assertEquals(glass, book.getFavoriteRecipes().getManualEntry(gold).orElseThrow().inputs().get(0).selected());
+		var restored = book();
+		restored.loadChapters(book.createChapterEntries());
+		Assertions.assertTrue(restored.isFavoritesChapter());
+		Assertions.assertEquals(book.getFavoriteRecipes().entries(), restored.getFavoriteRecipes().entries());
+		book.removeFavorite(iron);
+		Assertions.assertTrue(book.getFavoriteRecipes().containsManual(gold));
+		Assertions.assertFalse(book.getFavoriteRecipes().containsManual(iron));
+		Assertions.assertTrue(book.addRecipeLayoutProjectionBookmarkGroup(List.of(new RecipeLayoutProjection(layout)), false).isPresent());
+		Assertions.assertEquals(normal, book.getActiveChapterId());
+		Assertions.assertEquals(1, book.getFavoriteRecipes().entries().size());
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	public void removesOnlyOneOutputAfterReplacingGroupedFavorite(boolean removeReplaced) {
+		var book = book();
+		int normal = book.getActiveChapterId();
+		var type = RecipeType.create("test", "grouped", Object.class);
+		var iron = item(Items.IRON_INGOT);
+		var gold = item(Items.GOLD_INGOT);
+		var coal = item(Items.COAL);
+		var ironKey = createKey(iron);
+		var goldKey = createKey(gold);
+		var original = RecipeLayoutTestFixtures.layout(type, new Object(), ResourceLocation.parse("test:single"), List.of(List.of(coal)), List.of(List.of(iron)));
+		var replacement = RecipeLayoutTestFixtures.layout(type, new Object(), ResourceLocation.parse("test:multiple"), List.of(List.of(coal)), List.of(List.of(iron), List.of(gold)));
+		Assertions.assertTrue(book.upsertFavorite(original, ironKey, Map.of()));
+		Assertions.assertTrue(book.upsertFavorite(replacement, goldKey, Map.of()));
+		int favorites = book.getChapters().getFirst().id();
+		book.selectChapter(favorites);
+		int group = book.createGroupForBookmarks("Together", book.getBookmarks());
+		Assertions.assertTrue(group > 0);
+		Assertions.assertTrue(book.getBookmarks().stream().allMatch(row -> book.getBookmarkGroupId(row) == group));
+
+		book.selectChapter(normal);
+		Assertions.assertTrue(book.upsertFavorite(replacement, ironKey, Map.of()));
+		var removed = removeReplaced ? ironKey : goldKey;
+		var kept = removeReplaced ? goldKey : ironKey;
+		book.removeFavorite(removed);
+		book.selectChapter(favorites);
+		Assertions.assertFalse(book.getFavoriteRecipes().containsManual(removed));
+		var survivor = book.getFavoriteRecipes().getManualEntry(kept).orElseThrow();
+		Assertions.assertEquals(ResourceLocation.parse("test:multiple"), survivor.recipe().recipeUid());
+		Assertions.assertEquals(2, book.getBookmarks().size());
+		Assertions.assertTrue(book.getBookmarks().stream().allMatch(row -> book.getFavoriteBinding(row).orElseThrow().equals(survivor)));
+	}
+
+	@Test
+	public void cyclesInputAfterMovingRecipeTreeGroupBackToFavorites() {
+		var coal = item(Items.COAL);
+		var charcoal = item(Items.CHARCOAL);
+		var iron = item(Items.IRON_INGOT);
+		var layout = layout(new Object(), List.of(List.of(coal, charcoal)), List.of(List.of(iron)));
+		var book = new BookmarkList(null, null, INGREDIENTS, null, null, null, null) {
+			@Override
+			public Optional<IRecipeLayoutDrawable<?>> createRecipeLayoutDrawable(RecipeBookmark<?, ?> bookmark) {
+				return Optional.of(layout);
+			}
+		};
+		var target = createKey(iron);
+		var selected = createKey(charcoal);
+		var projection = new RecipeLayoutProjection(layout, Optional.of(target), Map.of(0, selected));
+		int group = book.addRecipeLayoutProjectionBookmarkGroup(List.of(projection), false).orElseThrow();
+		Assertions.assertEquals(Set.of(selected), getMetadata(book, Items.CHARCOAL).permutations());
+		book.moveGroupToChapter(group, book.getChapters().getFirst().id());
+		Assertions.assertTrue(book.isFavoritesChapter());
+		var input = book.getBookmarks().stream().filter(row -> book.getBookmarkMetadata(row).type() == BookmarkItemType.INGREDIENT).findFirst().orElseThrow();
+		Assertions.assertEquals(selected, book.getFavoriteRecipes().getManualEntry(target).orElseThrow().selectedInputs().get(0));
+		Assertions.assertTrue(book.cycleBookmarkPermutation(input, 1));
+		Assertions.assertEquals(createKey(coal), book.getFavoriteRecipes().getManualEntry(target).orElseThrow().selectedInputs().get(0));
+	}
+
+	@Test
+	public void rejectsLooseItemsInFavoritesWithoutRemovingTheSourceGroup() {
+		var book = book();
+		var loose = IngredientBookmark.create(item(Items.GLASS), INGREDIENTS);
+		int group = book.addRecipeBookmarkGroup("Materials", List.of(loose));
+		int favorite = book.getChapters().getFirst().id();
+		book.moveGroupToChapter(group, favorite);
+		Assertions.assertEquals(1, book.getActiveChapterId());
+		Assertions.assertEquals(1, book.getBookmarks().size());
+		book.selectChapter(favorite);
+		Assertions.assertFalse(book.add(loose));
+		Assertions.assertFalse(book.addIngredientBookmark(item(Items.GLASS)));
+		var saved = new ArrayList<>(book.createChapterEntries());
+		int header = IntStream.range(0, saved.size())
+			.filter(i -> saved.get(i).chapter() != null && saved.get(i).chapter().favorites()).findFirst().orElseThrow();
+		saved.add(header + 1, BookmarkConfigEntry.bookmark(loose, BookmarkItemMetadata.defaultForGroup(0)));
+		book.loadChapters(saved);
+		Assertions.assertTrue(book.isFavoritesChapter());
+		Assertions.assertTrue(book.getBookmarks().isEmpty());
+		Assertions.assertTrue(book.getFavoriteRecipes().entries().isEmpty());
 	}
 
 	@Test

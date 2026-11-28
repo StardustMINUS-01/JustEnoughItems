@@ -52,7 +52,6 @@ import mezz.jei.gui.config.BookmarkConfigEntry;
 import mezz.jei.gui.config.BookmarkConfigEntryCodec;
 import mezz.jei.gui.config.ConfigFileImporter;
 import mezz.jei.gui.config.ConfigRulesReloadController;
-import mezz.jei.gui.config.FavoriteRecipeConfig;
 import mezz.jei.gui.config.IBookmarkConfig;
 import mezz.jei.gui.config.ILookupHistoryConfig;
 import mezz.jei.gui.config.IngredientTypeSortingConfig;
@@ -90,6 +89,7 @@ import net.minecraft.resources.RegistryOps;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.util.Optional;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -164,12 +164,6 @@ public class JeiGuiStarter {
 		IngredientTypeSortingConfig ingredientTypeSortingConfig = configData.ingredientTypeSortingConfig();
 		IClientToggleState toggleState = Internal.getClientToggleState();
 		IBookmarkConfig bookmarkConfig = configData.bookmarkConfig();
-		FavoriteRecipeConfig favoriteRecipeConfig = new FavoriteRecipeConfig(
-			configDir,
-			codecHelper,
-			ingredientManager,
-			registryAccess
-		);
 		RecipePreferenceConfig recipePreferenceConfig = new RecipePreferenceConfig(configDir);
 		CollapsibleConfig collapsibleConfig = CollapsibleConfigHolder.CONFIG;
 		CollapsibleStateStore collapsibleStateStore = new CollapsibleStateStore(configDir);
@@ -262,8 +256,6 @@ public class JeiGuiStarter {
 			ingredientFilter
 		);
 
-		FavoriteRecipeStore favoriteRecipes = favoriteRecipeConfig.loadFavorites();
-		favoriteRecipes.addSourceListChangedListener(() -> favoriteRecipeConfig.saveFavorites(favoriteRecipes));
 		BookmarkList bookmarkList = new BookmarkList(
 			recipeManager,
 			focusFactory,
@@ -274,9 +266,9 @@ public class JeiGuiStarter {
 			guiHelper,
 			codecHelper,
 			bookmarkFactory,
-			bookmarkCodec,
-			favoriteRecipes::getFavorite
+			bookmarkCodec
 		);
+		FavoriteRecipeStore favoriteRecipes = bookmarkList.getFavoriteRecipes();
 		bookmarkConfig.loadBookmarks(
 			recipeManager,
 			focusFactory,
@@ -293,11 +285,8 @@ public class JeiGuiStarter {
 
 		BookmarkOverlay bookmarkOverlay = OverlayHelper.createBookmarkOverlay(
 			ingredientManager,
-			recipeManager,
-			focusFactory,
 			screenHelper,
 			bookmarkList,
-			favoriteRecipes,
 			recipeTransferService,
 			lookupHistory,
 			keyMappings,
@@ -306,9 +295,9 @@ public class JeiGuiStarter {
 			clientConfig,
 			toggleState,
 			serverConnection,
-			scrollStep,
 			textures,
-			colorHelper
+			colorHelper,
+			scrollStep
 		);
 		bookmarkOverlay.setQuantityAreaSupplier(ingredientListOverlay::getQuantityArea);
 
@@ -396,11 +385,8 @@ public class JeiGuiStarter {
 			lookupHistory,
 			guiHelper,
 			bookmarkFactory,
-			favoriteRecipes,
-			favoriteRecipeConfig,
 			favoriteTreeBookmarkWriter,
 			bookmarkOverlay::showBookmarkPanel,
-			bookmarkOverlay::showFavoritePanel,
 			recipePreferenceRulesRef::get,
 			searchStorageBuilderFactory,
 			focusUtil,
@@ -433,8 +419,8 @@ public class JeiGuiStarter {
 			keyMappings,
 			new JeiInputSetup.ForkInputs(
 				recipeManager, bookmarkAutoCraftingRunner,
-				recipe -> favoriteTreeBookmarkWriter.save(recipe, clientConfig.favoriteTreeDepth().get()),
-				favoriteRecipes::getFavorite, bookmarkEntryCodec, bookmarkRegistryOps, scrollStep
+				entry -> favoriteTreeBookmarkWriter.save(entry.recipe(), clientConfig.favoriteTreeDepth().get(), Optional.of(entry.target()), entry.selectedInputs()),
+				bookmarkEntryCodec, bookmarkRegistryOps, scrollStep
 			)
 		);
 		GuiEventHandler guiEventHandler = new GuiEventHandler(

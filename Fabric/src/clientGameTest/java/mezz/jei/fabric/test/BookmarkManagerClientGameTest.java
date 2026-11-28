@@ -18,12 +18,34 @@ import mezz.jei.gui.bookmarks.BookmarkFactory;
 import mezz.jei.gui.bookmarks.BookmarkList;
 import mezz.jei.gui.bookmarks.IBookmark;
 import mezz.jei.gui.overlay.bookmarks.BookmarkOverlay;
+import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
 
+import mezz.jei.api.constants.VanillaTypes;
+import mezz.jei.common.config.file.JsonArrayFileHelper;
+import mezz.jei.common.util.ServerConfigPathUtil;
+import mezz.jei.gui.bookmarks.BookmarkItemMetadataFactory;
+import mezz.jei.gui.config.BookmarkJsonConfig;
+import mezz.jei.gui.config.FavoriteRecipeJsonSerializer;
+import mezz.jei.gui.favorites.FavoriteRecipeStore;
+import mezz.jei.gui.favorites.FavoriteTreeBookmarkWriter;
+import mezz.jei.gui.favorites.FavoriteTreeRecipeLayoutResolver;
+import mezz.jei.gui.favorites.FavoriteTreeBuilder;
+import mezz.jei.gui.recipes.RecipeFavoriteButton;
+import mezz.jei.gui.recipes.InputSlotSelectionState;
+import mezz.jei.common.input.InputPhase;
+import mezz.jei.common.input.UserInput;
+import java.util.Optional;
+import mezz.jei.gui.input.FocusedRecipe;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.util.Map;
 import java.util.List;
 import java.util.Objects;
 
@@ -33,6 +55,7 @@ public class BookmarkManagerClientGameTest implements IModPlugin {
 	private static final RecipeType<TestRecipe> TYPE = RecipeType.create("jei_test", "bookmarks", TestRecipe.class);
 	private static final RecipeType<TestRecipe> OTHER_TYPE = RecipeType.create("jei_test", "other_bookmarks", TestRecipe.class);
 	private static final TestRecipe FIRST = recipe("first", LayoutKind.OUTPUT);
+	private static final TestRecipe MULTIPLE = recipe("multiple", LayoutKind.MULTIPLE);
 	private static final TestRecipe SECOND = recipe("second", LayoutKind.OUTPUT);
 	private static final TestRecipe OVERRIDE = recipe("override", LayoutKind.OVERRIDE);
 	private static final TestRecipe INPUT = recipe("input", LayoutKind.INPUT);
@@ -51,7 +74,7 @@ public class BookmarkManagerClientGameTest implements IModPlugin {
 
 	@Override
 	public void registerRecipes(IRecipeRegistration registration) {
-		registration.addRecipes(TYPE, List.of(FIRST, SECOND, OVERRIDE, INPUT, EMPTY, NO_IDENTIFIER));
+		registration.addRecipes(TYPE, List.of(FIRST, SECOND, OVERRIDE, INPUT, EMPTY, NO_IDENTIFIER, MULTIPLE));
 		registration.addRecipes(OTHER_TYPE, List.of(FIRST));
 	}
 
@@ -117,6 +140,92 @@ public class BookmarkManagerClientGameTest implements IModPlugin {
 		});
 	}
 
+	static void checkFavoriteMigration() {
+		new FabricClientTestContext().runOnClient(client -> {
+			var runtime = Internal.getJeiRuntime();
+			var recipes = runtime.getRecipeManager();
+			var ingredients = runtime.getIngredientManager();
+			var helpers = runtime.getJeiHelpers();
+			var focus = helpers.getFocusFactory();
+			var codecHelper = helpers.getCodecHelper();
+			var registry = Objects.requireNonNull(client.level).registryAccess();
+			var factory = new BookmarkFactory(codecHelper, registry, ingredients);
+			var transfer = new RecipeTransferService(runtime.getRecipeTransferManager());
+			var codec = BookmarkCodec.create(codecHelper, ingredients, recipes, transfer, factory).codec();
+			var favoriteCodec = FavoriteRecipeJsonSerializer.create(codecHelper, ingredients);
+			var ops = registry.createSerializationContext(JsonOps.INSTANCE);
+			var targets = List.of(Items.DIAMOND, Items.EMERALD, Items.COAL, Items.CHARCOAL).stream()
+				.map(item -> ingredients.createTypedIngredient(VanillaTypes.ITEM_STACK, new ItemStack(item), false).orElseThrow())
+				.map(ingredient -> BookmarkItemMetadataFactory.createPermutationKey(ingredient, ingredients)).toList();
+			var recipe = new FocusedRecipe(TYPE.getUid(), Objects.requireNonNull(MULTIPLE.id()));
+			var candidates = targets.subList(2, 4);
+			var first = new FavoriteRecipeStore.Entry(targets.get(0), recipe, Map.of(0, new FavoriteRecipeStore.FavoriteSlotInput(candidates.getFirst(), candidates)));
+			var second = new FavoriteRecipeStore.Entry(targets.get(1), recipe, Map.of(0, new FavoriteRecipeStore.FavoriteSlotInput(candidates.getLast(), candidates)));
+			try {
+				var base = Objects.requireNonNull(client.getSingleplayerServer()).getWorldPath(LevelResource.ROOT).resolve("favorite-migration");
+				var world = Files.createDirectories(ServerConfigPathUtil.getWorldPath(base).orElseThrow());
+				var old = world.resolve("favorites.json");
+				var archive = world.resolve("favorites.migrated.json");
+				JsonArrayFileHelper.write(old, 2, List.of(first, second), favoriteCodec, ops,
+					error -> { throw new AssertionError(error.message()); }, (value, error) -> { throw error; });
+				var original = Files.readString(old);
+				var config = new BookmarkJsonConfig(base);
+				for (int load = 0; load < 2; load++) {
+					var book = new BookmarkList(recipes, focus, ingredients, registry, null, Internal.getClientConfigs().getClientConfig(), helpers.getGuiHelper());
+					config.loadBookmarks(recipes, focus, helpers.getGuiHelper(), ingredients, registry, book, codecHelper, codec, factory, transfer);
+					check(book.hasMigratedFavorites() && !book.isFavoritesChapter(), "Migration must preserve the working chapter");
+					check(book.getFavoriteRecipes().entries().equals(List.of(first, second)), "Both target-specific slot selections must survive reload");
+					check(Files.readString(archive).equals(original), "The legacy backup must be byte-for-byte intact");
+					if (load == 0) {
+						check(!Files.exists(old), "The legacy file must be archived after the bookmark save");
+						Files.writeString(old, original);
+					}
+					book.selectChapter(book.getChapters().getFirst().id());
+					check(book.getBookmarks().size() == 4, "Both outputs must have their own recipe row and saved input");
+					if (load == 1) {
+						var resolver = new FavoriteTreeRecipeLayoutResolver(recipes, focus, ingredients);
+						var writer = new FavoriteTreeBookmarkWriter(new FavoriteTreeBuilder(book.getFavoriteRecipes(), resolver),
+							resolver::resolveLayout, book::addRecipeLayoutProjectionBookmarkGroup);
+						int favoriteChapter = book.getActiveChapterId();
+						int normal = book.createChapter();
+						book.selectChapter(normal);
+						book.rememberChapterPage(2);
+						var alternative = new FocusedRecipe(TYPE.getUid(), Objects.requireNonNull(FIRST.id()));
+						var button = RecipeFavoriteButton.create(resolver.resolveLayout(alternative).orElseThrow(), ingredients, writer, book,
+							first.target(), () -> {}, new InputSlotSelectionState(ingredients));
+						var click = UserInput.fromVanilla(0, 0, 0, InputPhase.RELEASE).orElseThrow();
+						check(button.onPress(click) && book.getFavoriteRecipes().getManualFavorite(first.target()).orElseThrow().equals(alternative),
+							"Starring an alternative must replace the selected output");
+						check(button.onPress(click) && !book.getFavoriteRecipes().containsManual(first.target()),
+							"Clicking a starred output again must remove its binding");
+						check(book.getActiveChapterId() == normal && book.getChapterPage() == 2, "Starring must preserve chapter and page");
+						check(book.getFavoriteRecipes().getManualEntry(second.target()).orElseThrow().equals(second), "The other output must keep its own input");
+						book.selectChapter(favoriteChapter);
+						var inputRow = book.getBookmarks().stream().filter(row -> row.getElement().getTypedIngredient().getItemStack()
+							.filter(stack -> stack.is(Items.CHARCOAL)).isPresent())
+							.findFirst().orElseThrow();
+						check(book.cycleBookmarkPermutation(inputRow, 1), "The saved input must support wheel cycling");
+						var updated = book.getFavoriteRecipes().getManualEntry(second.target()).orElseThrow();
+						check(updated.selectedInputs().get(0).equals(candidates.getFirst()), "The tree must immediately see the new coal selection");
+						check(writer.save(recipe, 0, Optional.of(second.target()), updated.selectedInputs()).isPresent() && book.getActiveChapterId() == normal,
+							"Building the tree from favorites must write into the previous normal chapter");
+						check(book.getBookmarks().stream().anyMatch(row -> row.getElement().getTypedIngredient().getItemStack()
+							.filter(stack -> stack.is(Items.COAL)).isPresent()), "The generated tree must contain the selected input");
+						int treeGroup = book.getBookmarkGroupId(book.getBookmarks().getFirst());
+						int moved = book.moveGroupToChapter(treeGroup, favoriteChapter);
+						check(book.isFavoritesChapter() && book.getBookmarkGroups().stream().anyMatch(group -> group.id() == moved),
+							"A recipe group must be movable into favorites");
+						check(book.getFavoriteRecipes().entries().size() == 1 && book.getFavoriteRecipes().getManualEntry(second.target()).orElseThrow().selectedInputs().equals(updated.selectedInputs()),
+							"Dropping a recipe into favorites must replace the same target and retain its input");
+					}
+				}
+				check(Files.exists(old), "A migrated world must ignore a restored legacy file");
+			} catch (IOException e) {
+				throw new UncheckedIOException(e);
+			}
+		});
+	}
+
 	private static List<IBookmark> getBookmarks(BookmarkList bookmarks) {
 		return bookmarks.getElements().stream()
 			.flatMap(element -> element.getBookmark().stream())
@@ -135,6 +244,7 @@ public class BookmarkManagerClientGameTest implements IModPlugin {
 
 	private enum LayoutKind {
 		OUTPUT,
+		MULTIPLE,
 		OVERRIDE,
 		INPUT,
 		EMPTY
@@ -172,6 +282,11 @@ public class BookmarkManagerClientGameTest implements IModPlugin {
 		public void setRecipe(IRecipeLayoutBuilder builder, TestRecipe recipe, IFocusGroup focuses) {
 			switch (recipe.layout()) {
 				case OUTPUT, OVERRIDE -> builder.addOutputSlot(0, 0).addItemStack(new ItemStack(Items.DIAMOND));
+				case MULTIPLE -> {
+					builder.addOutputSlot(0, 0).addItemStack(new ItemStack(Items.DIAMOND));
+					builder.addOutputSlot(18, 0).addItemStack(new ItemStack(Items.EMERALD));
+					builder.addInputSlot(36, 0).addItemStacks(List.of(new ItemStack(Items.COAL), new ItemStack(Items.CHARCOAL)));
+				}
 				case INPUT -> builder.addInputSlot(0, 0).addItemStack(new ItemStack(Items.COAL));
 				case EMPTY -> {}
 			}

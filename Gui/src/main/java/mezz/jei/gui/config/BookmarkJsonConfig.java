@@ -3,6 +3,7 @@ package mezz.jei.gui.config;
 import com.google.gson.JsonElement;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
+import mezz.jei.gui.recipes.FocusedRecipeLayoutResolver;
 import mezz.jei.api.helpers.ICodecHelper;
 import mezz.jei.api.helpers.IGuiHelper;
 import mezz.jei.api.recipe.IFocusFactory;
@@ -12,6 +13,7 @@ import mezz.jei.common.Internal;
 import mezz.jei.common.transfer.RecipeTransferService;
 
 import mezz.jei.common.util.ServerConfigPathUtil;
+import mezz.jei.gui.bookmarks.RecipeBookmark;
 import mezz.jei.gui.bookmarks.BookmarkFactory;
 import mezz.jei.gui.bookmarks.BookmarkList;
 import mezz.jei.gui.bookmarks.IBookmark;
@@ -168,6 +170,14 @@ public class BookmarkJsonConfig implements IBookmarkConfig {
 				fileGuard.finishLoading();
 			}
 		}
+		if (!bookmarkList.hasMigratedFavorites()) {
+			getPath(jeiConfigurationDir).filter(path -> fileGuard != null && fileGuard.canWrite(path)).ifPresent(path -> {
+				var resolver = new FocusedRecipeLayoutResolver(recipeManager);
+				FavoriteRecipeConfig.migrate(path.resolveSibling("favorites.json"), FavoriteRecipeJsonSerializer.create(codecHelper, ingredientManager), registryOps,
+					entries -> bookmarkList.importFavorites(entries, recipe -> resolver.resolve(recipe, focusFactory.getEmptyFocusGroup()),
+						() -> saveEntries(path, registryAccess, bookmarkList.createChapterEntries(), bookmarkCodec, fileGuard)));
+			});
+		}
 	}
 
 	@SuppressWarnings("deprecation")
@@ -210,7 +220,7 @@ public class BookmarkJsonConfig implements IBookmarkConfig {
 					}
 					BookmarkJsonSerializer.applyEntriesWithoutNotifying(entries, bookmarkList);
 					List<BookmarkConfigEntry> loadedEntries = bookmarkList.createChapterEntries();
-					boolean lostEntries = loadedEntries.stream().filter(entry -> entry.bookmark() != null).count() < entries.stream().filter(entry -> entry.bookmark() != null).count() ||
+					boolean lostEntries = loadedEntries.stream().filter(entry -> entry.bookmark() != null).count() < countChapterBookmarks(entries) ||
 						loadedEntries.stream().filter(entry -> entry.chapter() != null).count() < entries.stream().filter(entry -> entry.chapter() != null).count() ||
 						loadedEntries.stream().filter(entry -> entry.group() != null).count() < entries.stream().filter(entry -> entry.group() != null).count();
 					if (lostEntries && fileGuard != null) {
@@ -230,6 +240,19 @@ public class BookmarkJsonConfig implements IBookmarkConfig {
 				return bookmarks;
 			})
 			.orElseGet(List::of);
+	}
+
+	private static long countChapterBookmarks(List<BookmarkConfigEntry> entries) {
+		boolean favorites = false;
+		long count = 0;
+		for (var entry : entries) {
+			if (entry.chapter() != null) {
+				favorites = entry.chapter().favorites();
+			} else if (entry.bookmark() != null && (!favorites || entry.bookmark() instanceof RecipeBookmark<?, ?>)) {
+				count++;
+			}
+		}
+		return count;
 	}
 
 	private List<BookmarkConfigEntry> readEntries(Path path, int version, Codec<BookmarkConfigEntry> codec, RegistryOps<JsonElement> ops) throws IOException {

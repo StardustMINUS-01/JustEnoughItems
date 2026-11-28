@@ -13,15 +13,12 @@ import mezz.jei.gui.bookmarks.hotkeys.BookmarkHotkeyMouseButton;
 import mezz.jei.gui.bookmarks.hotkeys.BookmarkHotkeyRouter;
 import mezz.jei.gui.bookmarks.hotkeys.BookmarkHotkeySubject;
 import mezz.jei.gui.bookmarks.hotkeys.BookmarkScrollHandler;
-import mezz.jei.gui.favorites.FavoriteRecipeElement;
-import mezz.jei.gui.favorites.FavoriteRecipeStore;
 import mezz.jei.common.input.IInputTarget;
 import mezz.jei.common.input.interaction.IInputInteraction;
 import mezz.jei.common.input.interaction.InputAction;
 import mezz.jei.common.input.interaction.MouseDrag;
 import mezz.jei.gui.input.InputModifiers;
 import mezz.jei.common.input.UserInput;
-import mezz.jei.gui.overlay.bookmarks.BookmarkOverlay.FavoriteRecipeElementPanelSlot;
 import mezz.jei.gui.overlay.bookmarks.BookmarkPanelProjection.GroupPanelSlot;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.resources.ResourceLocation;
@@ -29,59 +26,13 @@ import net.minecraft.resources.ResourceLocation;
 import java.util.Optional;
 
 /**
- * Input handlers for the bookmark overlay: group panels, recipe collapse, and favorite recipe rows.
+ * Input handlers for the bookmark overlay: group panels, recipe collapse,.
  */
 public final class BookmarkOverlayInputHandlers {
 	private final BookmarkOverlay overlay;
 
 	public BookmarkOverlayInputHandlers(BookmarkOverlay overlay) {
 		this.overlay = overlay;
-	}
-
-	public class FavoriteRecipeRowInputHandler implements IInputTarget {
-		@Override
-		public Optional<IInputInteraction> beginInput(Screen screen, UserInput input, IInternalKeyMappings keys) {
-			if (!input.isMouseInput() || input.getKey().getValue() != InputConstants.MOUSE_BUTTON_LEFT ||
-				InputModifiers.hasShift(input) || InputModifiers.hasControl(input) || InputModifiers.hasAlt(input)
-			) {
-				return Optional.empty();
-			}
-			return overlay.getFavoriteRecipeRowPanelSlotUnderMouse(input.getMouseX(), input.getMouseY())
-				.map(slot -> InputAction.run(() -> {
-						if (overlay.getFavoritePanelState().toggleRecipeRowCollapsed(slot.recipe())) {
-							playClickSound();
-						}
-					})
-					.within(slot.area()::contains).when(overlay::isFavoritePanelDisplayed));
-		}
-
-		@Override
-		public boolean scroll(double mouseX, double mouseY, double scrollDeltaX, double scrollDelta) {
-			if (!overlay.isFavoritePanelDisplayed() ||
-				scrollDelta == 0 ||
-				!Screen.hasShiftDown() ||
-				Screen.hasControlDown() ||
-				Screen.hasAltDown()
-			) {
-				return false;
-			}
-			Optional<FavoriteRecipeElementPanelSlot> slot = overlay.getFavoriteRecipeElementSlotUnderMouse(mouseX, mouseY);
-			if (slot.isEmpty()) {
-				return false;
-			}
-			FavoriteRecipeElement<?> element = slot.get().element();
-			Optional<FavoriteRecipeStore.FavoriteSlotInput> slotInput = element.getFavoriteSlotInput();
-			if (slotInput.isEmpty()) {
-				return false;
-			}
-			long step = scrollDelta > 0 ? 1 : -1;
-			if (overlay.getFavoriteRecipes().cycleFavoriteInputs(element.getFocusedRecipe(), slotInput.get(), step)) {
-				playClickSound();
-				return true;
-			}
-			return false;
-		}
-
 	}
 
 	public class RecipeCollapseInputHandler implements IInputTarget {

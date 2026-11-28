@@ -1,6 +1,9 @@
 package mezz.jei.test.gui.config;
 
 import com.google.gson.JsonElement;
+import mezz.jei.gui.favorites.FavoriteRecipeStore;
+import mezz.jei.gui.input.FocusedRecipe;
+import mezz.jei.test.gui.fixtures.RecipeLayoutTestFixtures;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import mezz.jei.common.config.file.JsonArrayFileHelper;
@@ -66,6 +69,7 @@ import java.util.LinkedHashSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Map;
 import java.util.Set;
 
 import static mezz.jei.test.gui.fixtures.ItemStackIngredientTestFixtures.itemHelper;
@@ -80,6 +84,34 @@ public class BookmarkSerializerTest {
 	public static void setup() {
 		SharedConstants.tryDetectVersion();
 		Bootstrap.bootStrap();
+	}
+
+	@Test
+	public void migratesFavoritesAfterACompleteSaveAndReloadsTargetAndSlot() {
+		var manager = INGREDIENT_MANAGER;
+		var book = new BookmarkList(null, null, manager, null, null, null, null);
+		var output = typed(new ItemStack(Items.IRON_INGOT));
+		var input = typed(new ItemStack(Items.GLASS));
+		var other = typed(new ItemStack(Items.SAND));
+		var target = BookmarkItemMetadataFactory.createPermutationKey(output, manager);
+		var selected = BookmarkItemMetadataFactory.createPermutationKey(other, manager);
+		var slot = new FavoriteRecipeStore.FavoriteSlotInput(selected, List.of(BookmarkItemMetadataFactory.createPermutationKey(input, manager), selected));
+		var entry = new FavoriteRecipeStore.Entry(target, new FocusedRecipe(RECIPE_TYPE.getUid(), RECIPE_UID), Map.of(0, slot));
+		var layout = RecipeLayoutTestFixtures.layout(RECIPE_TYPE, new Object(), RECIPE_UID, List.of(List.of(input, other)), List.of(List.of(output)));
+		Assertions.assertFalse(book.importFavorites(List.of(entry), recipe -> Optional.empty(), () -> { throw new AssertionError(); }));
+		Assertions.assertFalse(book.importFavorites(List.of(entry), recipe -> Optional.of(layout), () -> false));
+		Assertions.assertTrue(book.getFavoriteRecipes().entries().isEmpty());
+		Assertions.assertFalse(book.hasMigratedFavorites());
+		Assertions.assertTrue(book.importFavorites(List.of(entry), recipe -> Optional.of(layout), () -> true));
+		var codec = createEntryCodec();
+		List<BookmarkConfigEntry> saved = book.createChapterEntries().stream().map(row -> codec.parse(JsonOps.INSTANCE, codec.encodeStart(JsonOps.INSTANCE, row).getOrThrow()).getOrThrow()).toList();
+		book.loadChapters(saved);
+		Assertions.assertTrue(book.hasMigratedFavorites());
+		Assertions.assertEquals(List.of(entry), book.getFavoriteRecipes().entries());
+		book.removeFavorite(target);
+		book.loadChapters(book.createChapterEntries());
+		Assertions.assertTrue(book.hasMigratedFavorites());
+		Assertions.assertTrue(book.getFavoriteRecipes().entries().isEmpty());
 	}
 
 	@Test
@@ -286,7 +318,7 @@ public class BookmarkSerializerTest {
 		int empty = decoded.createChapter();
 		decoded.selectChapter(empty);
 		decoded.selectChapter(second);
-		Assertions.assertEquals(3, decoded.getChapters().size(), "switching must retain empty unnamed chapters");
+		Assertions.assertEquals(3, decoded.getChapters().stream().filter(chapter -> !chapter.favorites()).count(), "switching must retain empty unnamed chapters");
 		List<BookmarkConfigEntry> saved = decoded.createChapterEntries().stream()
 			.map(entry -> codec.parse(JsonOps.INSTANCE, codec.encodeStart(JsonOps.INSTANCE, entry).getOrThrow()).getOrThrow()).toList();
 		BookmarkList restored = new BookmarkList(null, null, INGREDIENT_MANAGER, null, null, null, null);

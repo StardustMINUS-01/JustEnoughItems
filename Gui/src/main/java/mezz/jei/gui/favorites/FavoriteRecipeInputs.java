@@ -22,7 +22,12 @@ public final class FavoriteRecipeInputs {
 		InputSlotSelectionState selectionState,
 		IIngredientManager ingredientManager
 	) {
-		Map<Integer, BookmarkIngredientKey> selections = selectionState.currentSelections(recipeLayout);
+		return capture(recipeLayout, selectionState.currentSelections(recipeLayout), ingredientManager);
+	}
+
+	public static Map<Integer, FavoriteRecipeStore.FavoriteSlotInput> capture(
+		IRecipeLayoutDrawable<?> recipeLayout, Map<Integer, BookmarkIngredientKey> selections, IIngredientManager ingredientManager
+	) {
 		List<IRecipeSlotView> inputSlots = recipeLayout.getRecipeSlotsView()
 			.getSlotViews(RecipeIngredientRole.INPUT);
 		Map<Integer, FavoriteRecipeStore.FavoriteSlotInput> inputs = new LinkedHashMap<>();

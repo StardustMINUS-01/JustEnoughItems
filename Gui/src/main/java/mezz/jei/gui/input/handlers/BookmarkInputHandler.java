@@ -50,10 +50,9 @@ import mezz.jei.gui.compat.ae2.Ae2RecipeChainPatternEncodingBridgeRegistry;
 import mezz.jei.gui.compat.ae2.RecipeChainPatternEncodeController;
 import mezz.jei.gui.compat.ae2.PatternEncodingFeedback;
 import mezz.jei.gui.input.BookmarkKeyInputs;
-import mezz.jei.gui.input.FocusedRecipe;
 import mezz.jei.gui.input.InputModifiers;
 import mezz.jei.gui.input.PinnedTooltipManager;
-import mezz.jei.gui.favorites.FavoriteRecipeElement;
+import mezz.jei.gui.favorites.FavoriteRecipeStore;
 import mezz.jei.gui.overlay.bookmarks.BookmarkOverlay;
 import mezz.jei.gui.overlay.bookmarks.PlayerInventoryRecipeChainTooltipInventoryProvider;
 import mezz.jei.gui.overlay.elements.IElement;
@@ -86,8 +85,7 @@ public class BookmarkInputHandler implements mezz.jei.common.input.IInputTarget 
 	private final PlayerInventoryRecipeChainTooltipInventoryProvider recipeChainInventoryProvider;
 	private final IConnectionToServer serverConnection;
 	private final BookmarkAutoCraftingRunner autoCraftingRunner;
-	private final Function<FocusedRecipe, Optional<Integer>> favoriteTreeSaver;
-	private final Function<BookmarkIngredientKey, Optional<FocusedRecipe>> favoriteRecipeLookup;
+	private final Function<FavoriteRecipeStore.Entry, Optional<Integer>> favoriteTreeSaver;
 	private final GuiInputScene inputScene;
 	private final IClientConfig clientConfig;
 	private final RecipesGui recipesGui;
@@ -101,8 +99,7 @@ public class BookmarkInputHandler implements mezz.jei.common.input.IInputTarget 
 		IIngredientManager ingredientManager,
 		IConnectionToServer serverConnection,
 		BookmarkAutoCraftingRunner autoCraftingRunner,
-		Function<FocusedRecipe, Optional<Integer>> favoriteTreeSaver,
-		Function<BookmarkIngredientKey, Optional<FocusedRecipe>> favoriteRecipeLookup,
+		Function<FavoriteRecipeStore.Entry, Optional<Integer>> favoriteTreeSaver,
 		GuiInputScene inputScene,
 		IClientConfig clientConfig,
 		RecipesGui recipesGui,
@@ -117,7 +114,6 @@ public class BookmarkInputHandler implements mezz.jei.common.input.IInputTarget 
 		this.serverConnection = serverConnection;
 		this.autoCraftingRunner = autoCraftingRunner;
 		this.favoriteTreeSaver = favoriteTreeSaver;
-		this.favoriteRecipeLookup = favoriteRecipeLookup;
 		this.inputScene = inputScene;
 		this.clientConfig = clientConfig;
 		this.recipesGui = recipesGui;
@@ -453,14 +449,14 @@ public class BookmarkInputHandler implements mezz.jei.common.input.IInputTarget 
 		return focusSource.getIngredientForInput(input, keyBindings)
 			.findFirst()
 			.flatMap(clicked -> {
-				Optional<InputAction> action = resolveFavoriteRecipeElementAction(clicked.getElement(), input, keyBindings)
-					.flatMap(favoriteAction -> prepareFavoriteRecipeAction(clicked.getElement(), input, keyBindings, favoriteAction));
-				if (action.isEmpty()) {
-					action = resolveFavoriteIngredientTreeRecipe(
-							clicked.getElement(), input, keyBindings, ingredient -> Optional.of(createKey(ingredient)), favoriteRecipeLookup
-						)
-						.map(recipe -> InputAction.run(() -> saveFavoriteTree(recipe)));
+				if (!bookmarkList.isFavoritesChapter() || !InputModifiers.hasShift(input) ||
+					!BookmarkKeyInputs.isBookmarkKeyWithoutControlOrAlt(input, keyBindings) || !bookmarkOverlay.isMouseOver(input.getMouseX(), input.getMouseY())
+				) {
+					return Optional.empty();
 				}
+				var action = clicked.getElement().getBookmark()
+					.flatMap(bookmarkList::getFavoriteBinding)
+					.map(entry -> InputAction.run(() -> saveFavoriteTree(entry)));
 				return action.map(value -> value.within(clicked::isMouseOver).when(clicked.getElement()::isVisible));
 			});
 	}
@@ -501,27 +497,8 @@ public class BookmarkInputHandler implements mezz.jei.common.input.IInputTarget 
 		return role == RecipeIngredientRole.OUTPUT && bookmarkOutputAsRecipeEnabled;
 	}
 
-	private Optional<InputAction> prepareFavoriteRecipeAction(
-		IElement<?> element,
-		UserInput input,
-		IInternalKeyMappings keyBindings,
-		FavoriteRecipeHotkeyAction action
-	) {
-		if (!(element instanceof FavoriteRecipeElement<?> favoriteRecipeElement)) {
-			return Optional.empty();
-		}
-		if (action == FavoriteRecipeHotkeyAction.REMOVE_FAVORITE) {
-			return favoriteRecipeElement.prepareAction(input, keyBindings)
-				.map(prepared -> new InputAction(release -> {
-					prepared.action().accept(release);
-					JeiClientSoundUtil.playClickSound();
-				}, prepared.canExecute()));
-		}
-		return Optional.of(InputAction.run(() -> saveFavoriteTree(favoriteRecipeElement.getFocusedRecipe())));
-	}
-
-	private void saveFavoriteTree(FocusedRecipe recipe) {
-		if (favoriteTreeSaver.apply(recipe).isPresent()) {
+	private void saveFavoriteTree(FavoriteRecipeStore.Entry entry) {
+		if (favoriteTreeSaver.apply(entry).isPresent()) {
 			bookmarkOverlay.showBookmarkPanel();
 			JeiClientSoundUtil.playClickSound();
 		}
@@ -609,47 +586,6 @@ public class BookmarkInputHandler implements mezz.jei.common.input.IInputTarget 
 						}
 					})
 					.within(clicked::isMouseOver).when(clicked.getElement()::isVisible)));
-	}
-
-	public static Optional<FavoriteRecipeHotkeyAction> resolveFavoriteRecipeElementAction(
-		IElement<?> element,
-		UserInput input,
-		IInternalKeyMappings keyBindings
-	) {
-		if (!(element instanceof FavoriteRecipeElement<?>)) {
-			return Optional.empty();
-		}
-		int modifiers = input.getModifiers();
-		if (!BookmarkKeyInputs.isBookmarkKeyWithoutControlOrAlt(input, keyBindings)) {
-			return Optional.empty();
-		}
-		if (hasShift(modifiers)) {
-			return Optional.of(FavoriteRecipeHotkeyAction.SAVE_FAVORITE_TREE);
-		}
-		return Optional.of(FavoriteRecipeHotkeyAction.REMOVE_FAVORITE);
-	}
-
-	public static Optional<FocusedRecipe> resolveFavoriteIngredientTreeRecipe(
-		IElement<?> element,
-		UserInput input,
-		IInternalKeyMappings keyBindings,
-		Function<ITypedIngredient<?>, Optional<BookmarkIngredientKey>> keyFactory,
-		Function<BookmarkIngredientKey, Optional<FocusedRecipe>> favoriteRecipeLookup
-	) {
-		if (!(element instanceof FavoriteRecipeElement<?>)) {
-			return Optional.empty();
-		}
-		int modifiers = input.getModifiers();
-		if (!hasShift(modifiers) || !BookmarkKeyInputs.isBookmarkKeyWithoutControlOrAlt(input, keyBindings)) {
-			return Optional.empty();
-		}
-		return keyFactory.apply(element.getTypedIngredient())
-			.flatMap(favoriteRecipeLookup);
-	}
-
-	public enum FavoriteRecipeHotkeyAction {
-		REMOVE_FAVORITE,
-		SAVE_FAVORITE_TREE
 	}
 
 	private Optional<BookmarkHotkeyAction> resolveBookmarkAction(

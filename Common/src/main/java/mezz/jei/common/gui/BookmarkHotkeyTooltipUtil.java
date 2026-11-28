@@ -3,7 +3,6 @@ package mezz.jei.common.gui;
 import mezz.jei.api.gui.builder.ITooltipBuilder;
 import mezz.jei.common.input.IInternalKeyMappings;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
@@ -157,25 +156,6 @@ public final class BookmarkHotkeyTooltipUtil {
 		if (canShare) {
 			HotkeyTooltipLine.add(tooltip, keyBindings.getShareToChat().getTranslatedKeyMessage(), "jei.tooltip.bookmarks.group.hotkeys.share");
 		}
-	}
-
-	public static void addFavoriteRecipeHotkeys(ITooltipBuilder tooltip, IInternalKeyMappings keyBindings) {
-		if (!addSeparatedAltHotkeySection(tooltip, Screen.hasAltDown())) {
-			return;
-		}
-
-		Component bookmarkKey = keyBindings.getBookmark().getTranslatedKeyMessage();
-		HotkeyTooltipLine.add(tooltip, bookmarkKey, "jei.tooltip.favoriteRecipes.remove");
-		HotkeyTooltipLine.add(tooltip, HotkeyTooltipLine.prefixed("SHIFT + ", bookmarkKey), "jei.tooltip.favoriteRecipes.saveTree");
-	}
-
-	public static void addFavoriteRecipeRowHotkeys(ITooltipBuilder tooltip) {
-		tooltip.add(Component.translatable("jei.tooltip.favoriteRecipes.recipeRow").withStyle(ChatFormatting.GREEN));
-		if (!addAltHotkeySection(tooltip, Screen.hasAltDown())) {
-			return;
-		}
-
-		HotkeyTooltipLine.add(tooltip, Component.translatable("jei.tooltip.bookmarks.group.keys.left"), "jei.tooltip.favoriteRecipes.rowToggle");
 	}
 
 	private static boolean addSeparatedAltHotkeySection(ITooltipBuilder tooltip, boolean altDown) {

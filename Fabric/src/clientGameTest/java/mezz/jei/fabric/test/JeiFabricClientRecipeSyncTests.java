@@ -205,8 +205,18 @@ final class JeiFabricClientRecipeSyncTests {
 					RecipeGuiScrollingClientTest.run();
 					InteractiveIngredientTooltipClientGameTest.run();
 					BookmarkManagerClientGameTest.run();
+					BookmarkManagerClientGameTest.checkFavoriteMigration();
 					SearchInputCaptureClientTest.run();
 				});
+			}
+		},
+		FAVORITES("favorites", "Favorite chapter migration") {
+			@Override
+			public void run() {
+				try (FabricClientTestWorld ignored = FabricClientTestWorld.create()) {
+					assertSyncedRecipesFromSingleplayer();
+					BookmarkManagerClientGameTest.checkFavoriteMigration();
+				}
 			}
 		},
 		FABRIC_SERVER_WITH_JEI("fabricServerWithJei", "Fabric server with JEI") {

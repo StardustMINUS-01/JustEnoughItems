@@ -7,14 +7,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 public class BookmarkOverlayScrollStepAreaTest {
 	@Test
-	public void toolbarButtonsPlaceFavoriteThenHistoryAfterBookmark() {
+	public void toolbarButtonsPlaceHistoryAfterBookmark() {
 		ImmutableRect2i bookmarkButtonArea = new ImmutableRect2i(6, 100, 20, 20);
 
-		ImmutableRect2i favoriteButtonArea = BookmarkOverlay.calculateFavoritePanelButtonArea(bookmarkButtonArea);
-		ImmutableRect2i historyButtonArea = BookmarkOverlay.calculateHistoryButtonArea(favoriteButtonArea);
+		ImmutableRect2i historyButtonArea = BookmarkOverlay.calculateHistoryButtonArea(bookmarkButtonArea);
 
-		assertEquals(28, favoriteButtonArea.getX());
-		assertEquals(50, historyButtonArea.getX());
+		assertEquals(28, historyButtonArea.getX());
 	}
 
 	@Test

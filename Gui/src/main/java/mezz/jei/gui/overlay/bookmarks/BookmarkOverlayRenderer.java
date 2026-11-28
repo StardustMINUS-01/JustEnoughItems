@@ -17,8 +17,6 @@ import mezz.jei.gui.bookmarks.chain.RecipeChainTooltipSectionType;
 import mezz.jei.gui.bookmarks.hotkeys.BookmarkAutoCraftingActivator;
 import mezz.jei.gui.compat.ae2.Ae2RecipeChainPatternEncodingBridge;
 import mezz.jei.gui.compat.ae2.Ae2RecipeChainPatternEncodingBridgeRegistry;
-import mezz.jei.gui.favorites.FavoriteRecipePanelState;
-import mezz.jei.gui.input.FocusedRecipe;
 import mezz.jei.gui.input.IPaged;
 import mezz.jei.gui.overlay.bookmarks.BookmarkPanelProjection.GroupPanelSlot;
 import net.minecraft.ChatFormatting;
@@ -34,7 +32,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Renders the bookmark panel: group panels, favorite recipe rows, floating drag previews and tooltips.
+ * Renders the bookmark panel: group panels, floating drag previews and tooltips.
  */
 public class BookmarkOverlayRenderer {
 	private final BookmarkOverlay overlay;
@@ -43,7 +41,6 @@ public class BookmarkOverlayRenderer {
 	private final int groupPanelHoverColor;
 	private final int groupNoneColor;
 	private final int groupChainColor;
-	private final int favoriteRecipeRowColor;
 	private final int groupPlaceholderColor;
 	private boolean recipeChainTooltipShiftDown;
 	private long recipeChainTooltipShiftVersion;
@@ -56,7 +53,6 @@ public class BookmarkOverlayRenderer {
 		int groupPanelHoverColor,
 		int groupNoneColor,
 		int groupChainColor,
-		int favoriteRecipeRowColor,
 		int groupPlaceholderColor
 	) {
 		this.overlay = overlay;
@@ -65,7 +61,6 @@ public class BookmarkOverlayRenderer {
 		this.groupPanelHoverColor = groupPanelHoverColor;
 		this.groupNoneColor = groupNoneColor;
 		this.groupChainColor = groupChainColor;
-		this.favoriteRecipeRowColor = favoriteRecipeRowColor;
 		this.groupPlaceholderColor = groupPlaceholderColor;
 	}
 
@@ -135,28 +130,6 @@ public class BookmarkOverlayRenderer {
 		}
 	}
 
-	void drawFavoriteRecipeRowPanels(GuiGraphics guiGraphics, int mouseX, int mouseY, FavoriteRecipePanelState favoritePanelState) {
-		if (favoritePanelState.displayMode() != FavoriteRecipePanelState.DisplayMode.RECIPE_ROWS) {
-			return;
-		}
-		List<BookmarkPanelLayout.RowSlot<FocusedRecipe>> rowSlots = overlay.toFavoriteRecipeRowSlots();
-		for (int i = 0; i < rowSlots.size(); i++) {
-			BookmarkPanelLayout.RowSlot<FocusedRecipe> slot = rowSlots.get(i);
-			drawGroupPanelLine(
-				guiGraphics,
-				slot.area(),
-				favoriteRecipeRowColor,
-				BookmarkPanelLayout.isConnectedToPreviousRow(rowSlots, i),
-				BookmarkPanelLayout.isConnectedToNextRow(rowSlots, i)
-			);
-		}
-		overlay.getFavoriteRecipeRowPanelSlotUnderMouse(mouseX, mouseY)
-			.ifPresent(slot -> {
-				ImmutableRect2i area = overlay.getGroupPanelArea(slot.area());
-				guiGraphics.fill(area.getX(), area.getY(), area.getX() + area.getWidth(), area.getY() + area.getHeight(), groupPanelHoverColor);
-			});
-	}
-
 	int getGroupPanelColor(int groupId) {
 		return bookmarkList.getRecipeChainDetails(groupId).isPresent() ? groupChainColor : groupNoneColor;
 	}
@@ -177,28 +150,6 @@ public class BookmarkOverlayRenderer {
 				guiGraphics,
 				slot.slotArea(),
 				color,
-				slot.connectedToPrevious(),
-				slot.connectedToNext()
-			);
-		}
-		return true;
-	}
-
-	boolean drawFloatingFavoriteRecipeRowPanel(
-		GuiGraphics guiGraphics,
-		FavoriteRecipeSortDragState sortDragState,
-		int mouseX,
-		int mouseY
-	) {
-		List<BookmarkSortDragState.FloatingGroupPanelSlot> slots = sortDragState.getFloatingGroupPanelSlots(mouseX, mouseY);
-		if (slots.isEmpty()) {
-			return false;
-		}
-		for (BookmarkSortDragState.FloatingGroupPanelSlot slot : slots) {
-			drawGroupPanelLine(
-				guiGraphics,
-				slot.slotArea(),
-				favoriteRecipeRowColor,
 				slot.connectedToPrevious(),
 				slot.connectedToNext()
 			);
@@ -306,16 +257,6 @@ public class BookmarkOverlayRenderer {
 				groupId != BookmarkGroupManager.DEFAULT_GROUP_ID, craftingMode, canEncode, overlay.canStartGroupDrop(groupId),
 				canShareBookmarkGroups(), container != null, canCraft);
 		}
-		tooltip.draw(guiGraphics, mouseX, mouseY);
-		return true;
-	}
-
-	boolean drawFavoriteRecipeRowHotkeyTooltip(GuiGraphics guiGraphics, int mouseX, int mouseY) {
-		if (overlay.getFavoriteRecipeRowPanelSlotUnderMouse(mouseX, mouseY).isEmpty()) {
-			return false;
-		}
-		JeiTooltip tooltip = new JeiTooltip();
-		BookmarkHotkeyTooltipUtil.addFavoriteRecipeRowHotkeys(tooltip);
 		tooltip.draw(guiGraphics, mouseX, mouseY);
 		return true;
 	}

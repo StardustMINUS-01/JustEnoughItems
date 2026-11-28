@@ -42,6 +42,9 @@ final class BookmarkChapterNavigation implements IGuiInputLayer, ITextInputHandl
 	}
 
 	private Component label(BookmarkChapter chapter) {
+		if (chapter.favorites()) {
+			return Component.literal("★ ").append(chapter.title().isBlank() ? Component.translatable("gui.jei.bookmark.chapter.favorites") : Component.literal(chapter.title()));
+		}
 		return Component.literal(chapter.title());
 	}
 
@@ -57,8 +60,7 @@ final class BookmarkChapterNavigation implements IGuiInputLayer, ITextInputHandl
 			clearFocus();
 			return;
 		}
-		List<BookmarkChapter> chapters = list.getChapters();
-		BookmarkChapter current = chapters.stream().filter(BookmarkChapter::active).findFirst().orElseThrow();
+		BookmarkChapter current = list.getActiveChapter();
 		button.setRectangle(area.width(), area.height(), area.x(), area.y());
 		button.setMessage(label(current));
 		if (editor != null && editingHeader) {
@@ -70,6 +72,7 @@ final class BookmarkChapterNavigation implements IGuiInputLayer, ITextInputHandl
 		if (!open)
 			return;
 		Minecraft minecraft = Minecraft.getInstance();
+		List<BookmarkChapter> chapters = list.getChapters();
 		int rows = Math.min(8, chapters.size() + 1);
 		firstRow = Math.min(firstRow, chapters.size() + 1 - rows);
 		int width = Math.min(Math.max(area.width(), 110), minecraft.getWindow().getGuiScaledWidth());
@@ -125,6 +128,9 @@ final class BookmarkChapterNavigation implements IGuiInputLayer, ITextInputHandl
 		BookmarkSortDragState drag = overlay.getSortDragState();
 		if (drag != null && drag.isGroupDrag()) {
 			int group = list.moveGroupToChapter(drag.getSourceGroupId(), id);
+			if (list.getActiveChapterId() != id) {
+				return;
+			}
 			drag.continueGroupDrag(group);
 		} else {
 			list.selectChapter(id);

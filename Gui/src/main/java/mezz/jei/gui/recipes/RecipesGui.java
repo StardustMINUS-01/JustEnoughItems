@@ -54,12 +54,12 @@ import mezz.jei.common.util.ImmutableRect2i;
 import mezz.jei.common.util.ImmutableSize2i;
 import mezz.jei.common.util.MathUtil;
 import mezz.jei.common.util.StringUtil;
+import mezz.jei.gui.bookmarks.RecipeBookmark;
 import mezz.jei.gui.bookmarks.BookmarkFactory;
 import mezz.jei.gui.bookmarks.BookmarkList;
 import mezz.jei.gui.bookmarks.hotkeys.BookmarkAutoCraftingActivator;
 import mezz.jei.gui.compat.ExternalIngredientSearchHandlerRegistry;
 import mezz.jei.gui.compat.ae2.Ae2RecipeChainPatternEncodingBridgeRegistry;
-import mezz.jei.gui.config.FavoriteRecipeConfig;
 import mezz.jei.gui.favorites.FavoriteRecipeInputs;
 import mezz.jei.gui.favorites.FavoriteRecipeStore;
 import mezz.jei.gui.favorites.FavoriteTreeBookmarkWriter;
@@ -98,9 +98,7 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.function.Consumer;
@@ -124,7 +122,7 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 	private final IRecipeManager recipeManager;
 	private final IIngredientManager ingredientManager;
 	private final @Nullable RecipeFeatures recipeFeatures;
-	private final Map<FocusedRecipe, Map<Integer, FavoriteRecipeStore.FavoriteSlotInput>> pendingFavoriteInputs = new HashMap<>();
+	private @Nullable FavoriteRecipeStore.Entry pendingFavorite;
 	private final IngredientListOverlay ingredientListOverlay;
 
 	private int headerHeight;
@@ -210,11 +208,8 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 		LookupHistory lookupHistory,
 		IGuiHelper guiHelper,
 		BookmarkFactory bookmarkFactory,
-		FavoriteRecipeStore favoriteRecipes,
-		FavoriteRecipeConfig favoriteRecipeConfig,
 		FavoriteTreeBookmarkWriter favoriteTreeBookmarkWriter,
 		Runnable showBookmarkPanel,
-		Runnable showFavoritePanel,
 		Supplier<RecipePreferenceRules> preferenceRulesSupplier,
 		ISearchStorageBuilderFactory searchStorageBuilderFactory,
 		FocusUtil focusUtil,
@@ -222,8 +217,8 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 	) {
 		this(recipeManager, ingredientManager, recipeTransferService, keyBindings, focusFactory, bookmarks,
 			lookupHistory, guiHelper, bookmarkFactory, focusUtil, ingredientListOverlay,
-			new RecipeFeatures(favoriteRecipes, favoriteRecipeConfig, favoriteTreeBookmarkWriter,
-				showBookmarkPanel, showFavoritePanel, preferenceRulesSupplier, searchStorageBuilderFactory));
+			new RecipeFeatures(favoriteTreeBookmarkWriter,
+				showBookmarkPanel, preferenceRulesSupplier, searchStorageBuilderFactory));
 	}
 
 	private RecipesGui(
@@ -1016,21 +1011,9 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 		}
 	}
 
-	public <T> void showRecipesWithFavoriteInputs(
-		IRecipeCategory<T> recipeCategory,
-		List<T> recipes,
-		List<IFocus<?>> focuses,
-		Map<Integer, FavoriteRecipeStore.FavoriteSlotInput> inputs
-	) {
-		if (!recipes.isEmpty()) {
-			T recipe = recipes.getFirst();
-			ResourceLocation recipeUid = recipeCategory.getRegistryName(recipe);
-			if (recipeUid != null) {
-				FocusedRecipe focusedRecipe = new FocusedRecipe(recipeCategory.getRecipeType().getUid(), recipeUid);
-				pendingFavoriteInputs.put(focusedRecipe, Map.copyOf(inputs));
-			}
-		}
-		showRecipes(recipeCategory, recipes, focuses);
+	public <T> void showBookmarkedRecipe(RecipeBookmark<T, ?> bookmark, List<IFocus<?>> focuses) {
+		pendingFavorite = bookmarks.getFavoriteBinding(bookmark).orElse(null);
+		showRecipes(bookmark.getRecipeCategory(), List.of(bookmark.getRecipe()), focuses);
 	}
 
 	@Override
@@ -1139,17 +1122,20 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 			navigationLogic::matchesInputCandidate
 		) : new InputSlotSelectionState(ingredientManager);
 		inputSlotSelectionState.applyCandidateFilter(recipeLayoutDrawable);
-		Optional.ofNullable(getFocusedRecipe(recipeLayoutDrawable))
-			.map(pendingFavoriteInputs::remove)
-			.ifPresent(inputs -> FavoriteRecipeInputs.apply(recipeLayoutDrawable, inputs, inputSlotSelectionState));
+		var favorite = pendingFavorite;
+		if (favorite != null && favorite.recipe().equals(getFocusedRecipe(recipeLayoutDrawable))) {
+			pendingFavorite = null;
+			FavoriteRecipeInputs.apply(recipeLayoutDrawable, favorite.inputs(), inputSlotSelectionState);
+		} else {
+			favorite = null;
+		}
 		RecipeFavoriteButton favoriteButton = recipeFeatures == null ? null : RecipeFavoriteButton.create(
 			recipeLayoutDrawable,
 			ingredientManager,
 			recipeFeatures.favoriteTreeBookmarkWriter(),
-			recipeFeatures.favoriteRecipes(),
-			recipeFeatures.favoriteRecipeConfig(),
+			bookmarks,
+			favorite == null ? null : favorite.target(),
 			recipeFeatures.showBookmarkPanel(),
-			recipeFeatures.showFavoritePanel(),
 			inputSlotSelectionState
 		);
 		return new RecipeLayoutForkExtras(
@@ -1168,11 +1154,8 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 	}
 
 	private record RecipeFeatures(
-		FavoriteRecipeStore favoriteRecipes,
-		FavoriteRecipeConfig favoriteRecipeConfig,
 		FavoriteTreeBookmarkWriter favoriteTreeBookmarkWriter,
 		Runnable showBookmarkPanel,
-		Runnable showFavoritePanel,
 		Supplier<RecipePreferenceRules> preferenceRulesSupplier,
 		ISearchStorageBuilderFactory searchStorageBuilderFactory
 	) {

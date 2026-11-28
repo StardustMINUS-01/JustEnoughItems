@@ -253,7 +253,11 @@ public class RecipeBookmarkElement<R, I> implements IElement<I> {
 		R recipe = recipeBookmark.getRecipe();
 		ITypedIngredient<?> ingredient = getTypedIngredient();
 		List<IFocus<?>> focuses = focusUtil.createFocuses(ingredient, List.of(RecipeIngredientRole.OUTPUT));
-		recipesGui.showRecipes(recipeCategory, List.of(recipe), focuses);
+		if (recipesGui instanceof mezz.jei.gui.recipes.RecipesGui gui) {
+			gui.showBookmarkedRecipe(recipeBookmark, focuses);
+		} else {
+			recipesGui.showRecipes(recipeCategory, List.of(recipe), focuses);
+		}
 	}
 
 	@Override
