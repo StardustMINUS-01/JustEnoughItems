@@ -30,6 +30,7 @@ public final class RecipeTreeLayout {
 	private List<Node> visible = List.of();
 	private final Set<Integer> searchMatches = new HashSet<>();
 	private final Set<ResourceLocation> searchBranches = new HashSet<>();
+	private int nextSearchIndex;
 	private boolean remainingView;
 	private int allocatedNodes;
 	private double width;
@@ -111,9 +112,14 @@ public final class RecipeTreeLayout {
 		};
 	}
 
-	public void search(Predicate<RecipeChainInput> matches) {
+	public void clearSearch() {
+		nextSearchIndex = 0;
 		searchMatches.clear();
 		searchBranches.clear();
+	}
+
+	public void search(Predicate<RecipeChainInput> matches) {
+		clearSearch();
 		inputs.values().stream().filter(matches).forEach(input -> searchMatches.add(input.index()));
 		Map<ResourceLocation, Set<ResourceLocation>> consumers = new LinkedHashMap<>();
 		for (RecipeChainInput input : inputs.values()) {
@@ -144,6 +150,18 @@ public final class RecipeTreeLayout {
 	public boolean matchesSearch(Node node) {
 		return searchMatches.contains(node.target.index()) ||
 			!node.expanded() && node.recipe && searchBranches.contains(node.target.metadata().recipeUid());
+	}
+
+	public Optional<Node> nextSearchMatch() {
+		if (searchMatches.isEmpty())
+			return Optional.empty();
+		for (int i = 0; i < visible.size(); i++) {
+			Node node = visible.get(nextSearchIndex);
+			nextSearchIndex = (nextSearchIndex + 1) % visible.size();
+			if (matchesSearch(node))
+				return Optional.of(node);
+		}
+		return Optional.empty();
 	}
 
 	public Optional<Node> recipeNode(ResourceLocation recipeUid) {
@@ -261,6 +279,7 @@ public final class RecipeTreeLayout {
 	}
 
 	private void relayout() {
+		nextSearchIndex = 0;
 		List<Node> nodes = new ArrayList<>(roots);
 		int levels = 0;
 		for (int i = 0; i < nodes.size(); i++) {

@@ -16,6 +16,12 @@ import mezz.jei.common.transfer.RecipeTransferService;
 import mezz.jei.gui.bookmarks.BookmarkCodec;
 import mezz.jei.gui.bookmarks.BookmarkFactory;
 import mezz.jei.gui.bookmarks.BookmarkList;
+import mezz.jei.gui.bookmarks.tree.RecipeTreeLayout;
+import mezz.jei.gui.bookmarks.tree.RecipeTreeScreen;
+import mezz.jei.test.client.ReflectionUtil;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.EditBox;
 import mezz.jei.gui.bookmarks.IBookmark;
 import mezz.jei.gui.overlay.bookmarks.BookmarkOverlay;
 import net.minecraft.world.level.storage.LevelResource;
@@ -212,6 +218,7 @@ public class BookmarkManagerClientGameTest implements IModPlugin {
 						check(book.getBookmarks().stream().anyMatch(row -> row.getElement().getTypedIngredient().getItemStack()
 							.filter(stack -> stack.is(Items.COAL)).isPresent()), "The generated tree must contain the selected input");
 						int treeGroup = book.getBookmarkGroupId(book.getBookmarks().getFirst());
+						checkTreeSearchControls(client, book, treeGroup);
 						int moved = book.moveGroupToChapter(treeGroup, favoriteChapter);
 						check(book.isFavoritesChapter() && book.getBookmarkGroups().stream().anyMatch(group -> group.id() == moved),
 							"A recipe group must be movable into favorites");
@@ -224,6 +231,69 @@ public class BookmarkManagerClientGameTest implements IModPlugin {
 				throw new UncheckedIOException(e);
 			}
 		});
+	}
+
+	private static void checkTreeSearchControls(Minecraft client, BookmarkList book, int group) {
+		var parent = client.screen;
+		var screen = new RecipeTreeScreen(parent, book, group, Internal.getJeiRuntime().getIngredientManager());
+		var focusSearch = KeyMappingTestHelper.find("key.jei.focusSearch");
+		var restoreKey = KeyMappingTestHelper.resetToDefault(focusSearch);
+		try {
+			client.setScreen(screen);
+			int modifier = Minecraft.ON_OSX ? org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SUPER : InputConstants.KEY_LCONTROL;
+			FabricClientTestInput.holdKey(modifier);
+			try {
+				FabricClientTestInput.pressKey(InputConstants.KEY_F);
+			} finally {
+				FabricClientTestInput.releaseKey(modifier);
+			}
+			check(screen.getFocused() instanceof EditBox, "The focus-search shortcut must focus the tree search field");
+			var field = (EditBox) screen.getFocused();
+			FabricClientTestInput.typeChar('z');
+			FabricClientTestInput.pressKey(InputConstants.KEY_ESCAPE);
+			check(client.screen == screen && !field.isFocused() && field.getValue().equals("z"), "Escape must leave the tree and search text visible");
+			KeyMappingTestHelper.rebindUnmodified(focusSearch, InputConstants.Type.KEYSYM.getOrCreate(InputConstants.KEY_G));
+			FabricClientTestInput.holdKey(InputConstants.KEY_G);
+			try {
+				FabricClientTestInput.typeChar('g');
+				check(field.isFocused() && field.getValue().equals("z") && field.getHighlighted().equals("z"),
+					"Pressing G to focus tree search must preserve and select the existing query");
+			} finally {
+				FabricClientTestInput.releaseKey(InputConstants.KEY_G);
+			}
+			FabricClientTestInput.typeChar('a');
+			check(field.getValue().equals("a"), "Typing after releasing G must replace the selected query");
+			int x = field.getX() + 2, y = field.getY() + 2;
+			screen.mouseClicked(x, y, InputConstants.MOUSE_BUTTON_RIGHT);
+			screen.mouseReleased(x, y, InputConstants.MOUSE_BUTTON_RIGHT);
+			check(field.isFocused() && field.getValue().isEmpty(), "Right-click must clear and focus the tree search field");
+			field.setValue("coal");
+			var layout = new ReflectionUtil().getFieldWithClass(screen, RecipeTreeLayout.class).findFirst().orElseThrow();
+			var match = layout.nodes().stream().filter(layout::matchesSearch).findFirst().orElseThrow();
+			FabricClientTestInput.pressKey(InputConstants.KEY_RETURN);
+			check(field.isFocused(), "Enter on a match must retain focus");
+			FabricClientTestInput.pressKey(InputConstants.KEY_ESCAPE);
+			FabricClientTestInput.pressKey(InputConstants.KEY_ESCAPE);
+			var view = book.getTreeViewState(group).orElseThrow();
+			check(client.screen == parent && Math.abs(view.centerX() - match.x() - RecipeTreeLayout.WIDTH / 2.0) < 0.001 &&
+				Math.abs(view.centerY() - match.y() - match.height() / 2.0) < 0.001,
+				"Enter must center the matched node and the second Escape must return to the parent");
+			client.setScreen(screen);
+			var root = layout.nodes().stream().filter(RecipeTreeLayout.Node::expandable).findFirst().orElseThrow();
+			double toggleX = screen.width / 2.0 + (root.x() + RecipeTreeLayout.WIDTH - 5 - view.centerX()) * view.zoom();
+			double toggleY = (34 + screen.height) / 2.0 + (root.y() + 5 - view.centerY()) * view.zoom();
+			boolean expanded = root.expanded();
+			screen.mouseClicked(toggleX, toggleY, InputConstants.MOUSE_BUTTON_LEFT);
+			screen.mouseReleased(toggleX, toggleY, InputConstants.MOUSE_BUTTON_LEFT);
+			check(root.expanded() != expanded, "A plain click on the tree corner must toggle the branch");
+			screen.mouseClicked(toggleX, toggleY, InputConstants.MOUSE_BUTTON_LEFT);
+			screen.mouseReleased(toggleX, toggleY, InputConstants.MOUSE_BUTTON_LEFT);
+			check(root.expanded() == expanded, "The toggle must remain under the same pointer after relayout");
+		} finally {
+			restoreKey.run();
+			if (client.screen == screen)
+				client.setScreen(parent);
+		}
 	}
 
 	private static List<IBookmark> getBookmarks(BookmarkList bookmarks) {

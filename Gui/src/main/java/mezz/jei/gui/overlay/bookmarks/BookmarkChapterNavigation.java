@@ -9,6 +9,7 @@ import mezz.jei.common.input.IGuiInputLayer;
 import mezz.jei.common.input.interaction.IInputInteraction;
 import mezz.jei.common.input.interaction.InputAction;
 import mezz.jei.gui.input.ITextInputHandler;
+import mezz.jei.gui.elements.PopupMenuRenderer;
 import mezz.jei.common.input.UserInput;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -29,7 +30,6 @@ final class BookmarkChapterNavigation implements IGuiInputLayer, ITextInputHandl
 	private ImmutableRect2i area = ImmutableRect2i.EMPTY;
 	private ImmutableRect2i menu = ImmutableRect2i.EMPTY;
 	private static final int ROW_HEIGHT = 18;
-	private static final int EDGE_COLOR = 0xFF818181;
 	private static final Component RENAME = Component.translatable("gui.jei.bookmark.chapter.rename");
 	private static final Component DELETE = Component.translatable("gui.jei.bookmark.chapter.delete");
 	private ImmutableRect2i actions = ImmutableRect2i.EMPTY;
@@ -91,20 +91,16 @@ final class BookmarkChapterNavigation implements IGuiInputLayer, ITextInputHandl
 			drawChapters(graphics, mouseX, mouseY, partialTicks);
 		}
 		if (!actions.isEmpty()) {
+			graphics.pose().translate(0, 0, 1);
 			for (int i = 0; i < 2; i++) {
 				int top = actions.y() + i * ROW_HEIGHT;
 				boolean enabled = i == 0 || list.canDeleteChapter(actionChapter);
-				drawRow(graphics, actions, top, enabled && actions.contains(mouseX, mouseY) && mouseY >= top && mouseY < top + ROW_HEIGHT);
+				PopupMenuRenderer.drawRow(graphics, actions, top, ROW_HEIGHT, enabled && actions.contains(mouseX, mouseY) && mouseY >= top && mouseY < top + ROW_HEIGHT);
 				graphics.drawString(minecraft.font, i == 0 ? RENAME : DELETE, actions.x() + 4, top + 5, enabled ? 0xFFFFFFFF : 0xFF888888);
 			}
-			graphics.renderOutline(actions.x(), actions.y(), actions.width(), actions.height(), EDGE_COLOR);
+			PopupMenuRenderer.drawBorder(graphics, actions);
 		}
 		graphics.pose().popPose();
-	}
-
-	private static void drawRow(GuiGraphics graphics, ImmutableRect2i bounds, int top, boolean hovered) {
-		graphics.fill(bounds.x(), top, bounds.x() + bounds.width(), top + ROW_HEIGHT, hovered ? 0xFF505050 : 0xFF202020);
-		graphics.hLine(bounds.x(), bounds.x() + bounds.width() - 1, top, 0xFF505050);
 	}
 
 	private void drawChapters(GuiGraphics graphics, int mouseX, int mouseY, float partialTicks) {
@@ -124,7 +120,7 @@ final class BookmarkChapterNavigation implements IGuiInputLayer, ITextInputHandl
 			int index = firstRow + row;
 			int top = y + row * ROW_HEIGHT;
 			boolean hovered = menu.contains(mouseX, mouseY) && mouseY >= top && mouseY < top + ROW_HEIGHT;
-			drawRow(graphics, menu, top, hovered && actions.isEmpty());
+			PopupMenuRenderer.drawRow(graphics, menu, top, ROW_HEIGHT, hovered && actions.isEmpty());
 			if (editor != null && !editingHeader && index < chapters.size() && chapters.get(index).id() == editingChapter) {
 				editor.setRectangle(width - 2, 16, menu.x() + 1, top + 1);
 				editor.render(graphics, mouseX, mouseY, partialTicks);
@@ -137,7 +133,7 @@ final class BookmarkChapterNavigation implements IGuiInputLayer, ITextInputHandl
 			if (hovered && actions.isEmpty() && index == chapters.size())
 				graphics.renderTooltip(minecraft.font, Component.translatable("gui.jei.bookmark.chapter.create"), mouseX, mouseY);
 		}
-		graphics.renderOutline(menu.x(), menu.y(), width, height, EDGE_COLOR);
+		PopupMenuRenderer.drawBorder(graphics, menu);
 	}
 
 	@Override

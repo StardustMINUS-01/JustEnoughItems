@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import mezz.jei.common.input.IInternalKeyMappings;
 import mezz.jei.common.input.keys.IJeiKeyMappingWithExtraModifiers;
 import mezz.jei.gui.bookmarks.tree.RecipeTreeInput;
+import mezz.jei.gui.bookmarks.tree.RecipeTreeLayout;
 import mezz.jei.common.input.InputPhase;
 import mezz.jei.common.input.UserInput;
 import net.minecraft.network.chat.Component;
@@ -13,15 +14,29 @@ import org.lwjgl.glfw.GLFW;
 import java.lang.reflect.Proxy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TreeInputTest {
 	@Test
 	void handlesClicks() {
-		assertEquals(RecipeTreeInput.TOGGLE, RecipeTreeInput.click(0, true).orElseThrow());
-		assertEquals(RecipeTreeInput.SELECT, RecipeTreeInput.click(0, false).orElseThrow());
-		assertTrue(RecipeTreeInput.click(1, true).isEmpty());
-		assertTrue(RecipeTreeInput.click(2, false).isEmpty());
+		assertEquals(RecipeTreeInput.TOGGLE, RecipeTreeInput.click(0, true, false).orElseThrow());
+		assertEquals(RecipeTreeInput.TOGGLE, RecipeTreeInput.click(0, false, true).orElseThrow());
+		assertEquals(RecipeTreeInput.SELECT, RecipeTreeInput.click(0, false, false).orElseThrow());
+		assertTrue(RecipeTreeInput.click(1, true, true).isEmpty());
+		assertTrue(RecipeTreeInput.click(2, false, true).isEmpty());
+	}
+
+	@Test
+	void expandToggleUsesOnlyTheUpperRightCornerOfExpandableNodes() {
+		int width = RecipeTreeLayout.WIDTH;
+		assertTrue(RecipeTreeInput.isOverExpandToggle(true, width - 10, 0));
+		assertTrue(RecipeTreeInput.isOverExpandToggle(true, width - 0.1, 10.9));
+		assertFalse(RecipeTreeInput.isOverExpandToggle(true, width - 10.1, 0));
+		assertFalse(RecipeTreeInput.isOverExpandToggle(true, width, 0));
+		assertFalse(RecipeTreeInput.isOverExpandToggle(true, width - 1, -0.1));
+		assertFalse(RecipeTreeInput.isOverExpandToggle(true, width - 1, 11));
+		assertFalse(RecipeTreeInput.isOverExpandToggle(false, width - 1, 1));
 	}
 
 	@Test

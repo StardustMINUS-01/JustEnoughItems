@@ -280,15 +280,6 @@ public class RecipeFavoriteButton implements IIconButtonController {
 		return new FocusedRecipe(recipeTypeUid, recipeUid);
 	}
 
-	private static Rect2i offset(Rect2i area, Rect2i offset) {
-		return new Rect2i(
-			area.getX() + offset.getX(),
-			area.getY() + offset.getY(),
-			area.getWidth(),
-			area.getHeight()
-		);
-	}
-
 	private class FavoriteOutputSlotInputHandler implements IInputTarget {
 		@Override
 		public Optional<IInputInteraction> beginInput(Screen screen, UserInput input, IInternalKeyMappings keyBindings) {

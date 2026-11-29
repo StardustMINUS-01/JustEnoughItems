@@ -135,14 +135,22 @@ class TreeLayoutTest {
 		assertEquals(before, tree.nodes());
 		assertEquals(positions, tree.nodes().stream().map(node -> List.of(node.x(), node.y())).toList());
 		assertTrue(roots.stream().allMatch(tree::matchesSearch));
+		for (var root : roots)
+			assertEquals(root, tree.nextSearchMatch().orElseThrow());
+		assertEquals(roots.getFirst(), tree.nextSearchMatch().orElseThrow());
 		tree.toggle(roots.getFirst());
 		assertFalse(tree.matchesSearch(roots.getFirst()));
 		assertTrue(tree.matchesSearch(roots.getLast()));
+		assertEquals(roots.getLast(), tree.nextSearchMatch().orElseThrow());
 		assertTrue(tree.nodes().stream().filter(node -> node.target().index() == 1).allMatch(tree::matchesSearch));
 		tree.search(input -> false);
 		assertTrue(tree.nodes().stream().noneMatch(tree::matchesSearch));
 		tree.search(input -> true);
 		assertTrue(tree.nodes().stream().allMatch(tree::matchesSearch));
+		assertEquals(tree.nodes().getFirst(), tree.nextSearchMatch().orElseThrow());
+		tree.clearSearch();
+		assertTrue(tree.nextSearchMatch().isEmpty());
+		assertTrue(tree.nodes().stream().noneMatch(tree::matchesSearch));
 	}
 
 	@Test
