@@ -354,11 +354,14 @@ public class RecipeGuiLogic implements IRecipeGuiLogic {
 		return displayedSearchQuery.matchesInputCandidate(ingredient, searchIngredientMatcher);
 	}
 
+	static boolean usesLowMemorySearch(boolean configured) {
+		return configured || Runtime.getRuntime().maxMemory() < 3L * 1024 * 1024 * 1024;
+	}
+
 	void tickRecipeWarmup(boolean lowMemory) {
 		var client = net.minecraft.client.Minecraft.getInstance();
 		boolean ready = client.player != null && client.getOverlay() == null && Internal.getOptionalJeiRuntime().isPresent();
-		boolean smallHeap = Runtime.getRuntime().maxMemory() < 3L * 1024 * 1024 * 1024;
-		searchSession.tickWarmup(client.level, ready, lowMemory || smallHeap, System.nanoTime());
+		searchSession.tickWarmup(client.level, ready, usesLowMemorySearch(lowMemory), System.nanoTime());
 	}
 
 	void setIngredientSearch(IngredientFilter ingredientSearch) {
@@ -477,6 +480,10 @@ public class RecipeGuiLogic implements IRecipeGuiLogic {
 			return;
 		}
 		immediate.ifPresent(result -> applySearchResult(result, notify));
+	}
+
+	boolean hasNoSearchResults() {
+		return !searchSession.isSearching() && !hasRecipeResults();
 	}
 
 	boolean isRecipeSearchPending() {

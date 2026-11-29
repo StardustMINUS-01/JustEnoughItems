@@ -210,6 +210,15 @@ final class JeiFabricClientRecipeSyncTests {
 				});
 			}
 		},
+		LIVE_SEARCH("liveSearch", "Live recipe filtering") {
+			@Override
+			public void run() {
+				try (FabricClientTestWorld ignored = FabricClientTestWorld.create()) {
+					assertSyncedRecipesFromSingleplayer();
+					SearchInputCaptureClientTest.checkLiveRecipeSearch();
+				}
+			}
+		},
 		FAVORITES("favorites", "Favorite chapter migration") {
 			@Override
 			public void run() {

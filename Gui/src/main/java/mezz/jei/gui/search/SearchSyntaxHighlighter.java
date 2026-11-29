@@ -23,6 +23,7 @@ public class SearchSyntaxHighlighter {
 	private static final int DEFAULT_CONTENT_COLOR = 0xFFFFFFFF;
 	private static final int NO_MATCH_COLOR = 0xFFFF0000;
 
+	private final boolean recipeRoles;
 	private final BooleanSupplier filterEmpty;
 	private final Supplier<String> textSupplier;
 	private final ISearchCompletionProvider completionProvider;
@@ -32,7 +33,8 @@ public class SearchSyntaxHighlighter {
 	private Set<Character> lastPrefixes = Set.of();
 	private int @Nullable [] lastColors;
 
-	public SearchSyntaxHighlighter(BooleanSupplier filterEmpty, Supplier<String> textSupplier, ISearchCompletionProvider completionProvider) {
+	public SearchSyntaxHighlighter(BooleanSupplier filterEmpty, Supplier<String> textSupplier, ISearchCompletionProvider completionProvider, boolean recipeRoles) {
+		this.recipeRoles = recipeRoles;
 		this.filterEmpty = filterEmpty;
 		this.textSupplier = textSupplier;
 		this.completionProvider = completionProvider;
@@ -81,7 +83,7 @@ public class SearchSyntaxHighlighter {
 		}
 
 		if (!empty) {
-			List<Token> tokens = SearchTokenizer.tokenize(fullText);
+			List<Token> tokens = recipeRoles ? SearchTokenizer.tokenizeRecipe(fullText) : SearchTokenizer.tokenize(fullText);
 			for (Token token : tokens) {
 				colorToken(fullText, token, colors, prefixes);
 			}
@@ -105,6 +107,11 @@ public class SearchSyntaxHighlighter {
 		if (pos < end && fullText.charAt(pos) == '-') {
 			colors[pos++] = OPERATOR_COLOR;
 		}
+		boolean role = recipeRoles && pos + 2 <= end && SearchTokenizer.hasRecipeRole(fullText, pos);
+		if (role) {
+			fill(colors, pos, pos + 2, PREFIX_COLOR);
+			pos += 2;
+		}
 		if (pos < end && prefixes.contains(fullText.charAt(pos))) {
 			colors[pos++] = PREFIX_COLOR;
 			int color;
@@ -121,7 +128,7 @@ public class SearchSyntaxHighlighter {
 			return;
 		}
 		if (pos < end) {
-			fill(colors, pos, end, DEFAULT_CONTENT_COLOR);
+			fill(colors, pos, end, role ? PREFIXED_CONTENT_COLOR : DEFAULT_CONTENT_COLOR);
 		}
 	}
 

@@ -10,11 +10,7 @@ public record BookmarkHotkeyContext(
 	boolean isCraftingGroup,
 	boolean isCollapsedGroup,
 	boolean canTransferRecipe,
-	boolean canMaxTransferRecipe,
-	boolean hasBookmarkContainerHandler,
-	boolean hasAutoCraftingBridge,
-	boolean hasCraftingGridBridge,
-	boolean hasOverlayRendererBridge
+	boolean canMaxTransferRecipe
 ) {
 	public BookmarkHotkeyContext {
 		if (subject == null) {
@@ -37,10 +33,6 @@ public record BookmarkHotkeyContext(
 		private boolean isCollapsedGroup;
 		private boolean canTransferRecipe;
 		private boolean canMaxTransferRecipe;
-		private boolean hasBookmarkContainerHandler;
-		private boolean hasAutoCraftingBridge;
-		private boolean hasCraftingGridBridge;
-		private boolean hasOverlayRendererBridge;
 
 		private Builder(BookmarkHotkeySubject subject) {
 			if (subject == null) {
@@ -94,26 +86,6 @@ public record BookmarkHotkeyContext(
 			return this;
 		}
 
-		public Builder hasBookmarkContainerHandler(boolean hasBookmarkContainerHandler) {
-			this.hasBookmarkContainerHandler = hasBookmarkContainerHandler;
-			return this;
-		}
-
-		public Builder hasAutoCraftingBridge(boolean hasAutoCraftingBridge) {
-			this.hasAutoCraftingBridge = hasAutoCraftingBridge;
-			return this;
-		}
-
-		public Builder hasCraftingGridBridge(boolean hasCraftingGridBridge) {
-			this.hasCraftingGridBridge = hasCraftingGridBridge;
-			return this;
-		}
-
-		public Builder hasOverlayRendererBridge(boolean hasOverlayRendererBridge) {
-			this.hasOverlayRendererBridge = hasOverlayRendererBridge;
-			return this;
-		}
-
 		public BookmarkHotkeyContext build() {
 			return new BookmarkHotkeyContext(
 				subject,
@@ -125,11 +97,7 @@ public record BookmarkHotkeyContext(
 				isCraftingGroup,
 				isCollapsedGroup,
 				canTransferRecipe,
-				canMaxTransferRecipe,
-				hasBookmarkContainerHandler,
-				hasAutoCraftingBridge,
-				hasCraftingGridBridge,
-				hasOverlayRendererBridge
+				canMaxTransferRecipe
 			);
 		}
 	}

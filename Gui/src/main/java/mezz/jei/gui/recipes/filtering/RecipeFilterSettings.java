@@ -1,6 +1,10 @@
 package mezz.jei.gui.recipes.filtering;
 
+import mezz.jei.gui.search.SearchTokenizer;
+
 public final class RecipeFilterSettings {
+	private static final long DEBOUNCE_MS = 180;
+	private long searchDueAt = Long.MAX_VALUE;
 	private RecipeFilterMode mode = RecipeFilterMode.DEFAULT;
 	private RecipeSearchScope scope = RecipeSearchScope.NONE;
 
@@ -18,8 +22,34 @@ public final class RecipeFilterSettings {
 		return draftQuery;
 	}
 
-	public void setDraftQuery(String draftQuery) {
-		this.draftQuery = draftQuery;
+	public boolean editQuery(String text, long now, boolean live) {
+		if (draftQuery.equals(text))
+			return false;
+		draftQuery = text;
+		cancelPendingSearch();
+		if (!live || draftQuery.equals(appliedQuery))
+			return false;
+		if (draftQuery.isBlank())
+			return commitQuery();
+		searchDueAt = now + DEBOUNCE_MS;
+		return false;
+	}
+
+	public boolean commitIfDue(long now, boolean live) {
+		if (!live) {
+			cancelPendingSearch();
+			return false;
+		}
+		return now >= searchDueAt && commitPendingQuery(true);
+	}
+
+	public boolean commitPendingQuery(boolean live) {
+		cancelPendingSearch();
+		return (!live || draftQuery.isBlank() || SearchTokenizer.hasCompleteRecipeTermAtEnd(draftQuery)) && commitQuery();
+	}
+
+	public void cancelPendingSearch() {
+		searchDueAt = Long.MAX_VALUE;
 	}
 
 	public String getAppliedQuery() {
@@ -27,19 +57,20 @@ public final class RecipeFilterSettings {
 	}
 
 	public boolean commitQuery() {
-		if (appliedQuery.equals(draftQuery)) {
-			return false;
-		}
+		cancelPendingSearch();
+		boolean changed = !appliedQuery.strip().equals(draftQuery.strip());
 		appliedQuery = draftQuery;
-		return true;
+		return changed;
 	}
 
 	public void cancelQuery() {
+		cancelPendingSearch();
 		draftQuery = appliedQuery;
 	}
 
 	public boolean clearQuery() {
-		boolean changed = !draftQuery.isEmpty() || !appliedQuery.isEmpty();
+		cancelPendingSearch();
+		boolean changed = !appliedQuery.isBlank();
 		draftQuery = "";
 		appliedQuery = "";
 		return changed;
@@ -47,6 +78,7 @@ public final class RecipeFilterSettings {
 
 	public void restore(RecipeFilterMode mode, String query) {
 		this.mode = mode;
+		cancelPendingSearch();
 		this.draftQuery = query;
 		this.appliedQuery = query;
 	}

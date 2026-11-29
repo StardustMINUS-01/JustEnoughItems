@@ -85,6 +85,7 @@ public class IngredientFilter
 	private final List<SourceListChangedListener> listeners = new ArrayList<>();
 	private final Map<IListElement<?>, IListElementInfo<?>> elementInfoCache = new LinkedHashMap<>();
 	private final Set<IListElement<?>> dirtyIngredients = Collections.newSetFromMap(new IdentityHashMap<>());
+	private final Map<PrefixInfo<IListElementInfo<?>, IListElement<?>>, List<String>> completionStrings = new IdentityHashMap<>();
 	private long completionRevision;
 	private long ingredientIdentityRevision;
 	private long recipeIndexGeneration;
@@ -561,13 +562,30 @@ public class IngredientFilter
 		return elementPrefixParser.allPrefixInfos();
 	}
 
-	@Override
 	public Collection<IListElementInfo<?>> getAllElementInfos() {
 		updateDirtyState();
 		return Collections.unmodifiableCollection(elementInfoCache.values());
 	}
 
+	@Override
+	public Collection<String> getCompletionStrings(PrefixInfo<IListElementInfo<?>, IListElement<?>> prefix) {
+		updateDirtyState();
+		return completionStrings.computeIfAbsent(prefix, info -> {
+			var values = new java.util.TreeSet<String>();
+			for (var element : elementInfoCache.values()) {
+				values.addAll(info.getStrings(element));
+			}
+			return List.copyOf(values);
+		});
+	}
+
+	@Override
+	public int getPinyinFlags() {
+		return config instanceof IngredientFilterConfig nativeConfig ? nativeConfig.pinyinFlags() : 0;
+	}
+
 	private void invalidateCandidateCache() {
+		completionStrings.clear();
 		completionRevision++;
 	}
 

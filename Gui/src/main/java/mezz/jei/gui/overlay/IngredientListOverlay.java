@@ -60,6 +60,7 @@ public class IngredientListOverlay implements IIngredientListOverlay, IRecipeFoc
 	private final GuiPropertiesCache<Screen> guiPropertiesCache;
 	private final IngredientGridBackgroundRenderer backgroundRenderer;
 	private final GuiTextFieldFilter searchField;
+	private final ISearchCompletionProvider searchCompletionProvider;
 	private final GuiKeyboardFocus keyboardFocus = new GuiKeyboardFocus();
 	private final GuiEventListener keyboardNavigation;
 	private final SearchInputLayer searchInputLayer;
@@ -89,6 +90,7 @@ public class IngredientListOverlay implements IIngredientListOverlay, IRecipeFoc
 		this.toggleState = toggleState;
 		this.clientConfig = clientConfig;
 
+		this.searchCompletionProvider = searchCompletionProvider;
 		this.searchField = new GuiTextFieldFilter(contents::isEmpty, clientConfig, searchCompletionProvider, keyboardFocus);
 		this.keyboardNavigation = contents.createKeyboardNavigation(this::isListDisplayed);
 		this.searchInputLayer = new SearchInputLayer(this.searchField, this::isSearchDisplayed, () -> {
@@ -386,6 +388,10 @@ public class IngredientListOverlay implements IIngredientListOverlay, IRecipeFoc
 			return this.lookupHistoryOverlay.getDraggableIngredientUnderMouse(mouseX, mouseY);
 		}
 		return Stream.empty();
+	}
+
+	public ISearchCompletionProvider getSearchCompletionProvider() {
+		return searchCompletionProvider;
 	}
 
 	public GuiKeyboardFocus getKeyboardFocus() {

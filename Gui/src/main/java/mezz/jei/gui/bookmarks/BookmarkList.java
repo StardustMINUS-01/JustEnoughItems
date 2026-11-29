@@ -150,9 +150,13 @@ public class BookmarkList implements IProjectedIngredientGridSource {
 		return id;
 	}
 
-	public boolean deleteChapter(int id) {
+	public boolean canDeleteChapter(int id) {
 		ensureChapter();
-		if (id == favoritesChapterId || chapters.size() <= 2 || !chapters.containsKey(id))
+		return id != favoritesChapterId && chapters.size() > 2 && chapters.containsKey(id);
+	}
+
+	public boolean deleteChapter(int id) {
+		if (!canDeleteChapter(id))
 			return false;
 		chapters.remove(id);
 		if (lastNormalChapterId == id) {
@@ -433,10 +437,7 @@ public class BookmarkList implements IProjectedIngredientGridSource {
 	}
 
 	public void removeFavorite(BookmarkIngredientKey target) {
-		if (isFavoritesChapter()) {
-			storeActiveChapter();
-		}
-		ChapterState state = chapters.get(favoritesChapterId);
+		var state = favoriteChapter();
 		var entries = new ArrayList<>(state.entries());
 		int id = removeFavoriteRows(entries, target);
 		if (id >= 0) {

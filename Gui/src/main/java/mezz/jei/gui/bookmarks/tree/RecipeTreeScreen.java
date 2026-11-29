@@ -352,10 +352,12 @@ public final class RecipeTreeScreen extends Screen {
 		if (tree == null || searchText.isBlank()) {
 			return;
 		}
-		String query = searchText.strip().toLowerCase(Locale.ROOT);
+		var config = Internal.getClientConfigs().getIngredientFilterConfig();
+		int flags = config instanceof mezz.jei.common.config.IngredientFilterConfig nativeConfig ? nativeConfig.pinyinFlags() : 0;
+		var matches = RecipeTreeSearch.compile(searchText, flags);
 		tree.search(input -> {
 			var stack = stacks.get(input.index());
-			return stack != null && stack.searchName.contains(query);
+			return stack != null && matches.test(stack.searchName);
 		});
 	}
 

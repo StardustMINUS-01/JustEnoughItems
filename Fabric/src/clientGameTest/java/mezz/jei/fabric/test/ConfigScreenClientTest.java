@@ -123,6 +123,13 @@ final class ConfigScreenClientTest {
 				clientConfig.catchRenderErrorsEnabled(), clientConfig.recipeSyncWarningEnabled()
 			)
 		);
+		if (filterConfig instanceof mezz.jei.common.config.IngredientFilterConfig nativeConfig) {
+			for (var value : nativeConfig.pinyinOptions().values()) {
+				if (!List.of(List.of("search", "pinyin")).equals(valuePaths.get(value))) {
+					problems.add(value.getEditorInfo().getName() + " must appear once under Search / Pinyin");
+				}
+			}
+		}
 		expectedGroups.forEach((expectedPath, values) -> {
 			for (var value : values) {
 				List<List<String>> actualPaths = valuePaths.get(value);
@@ -168,7 +175,7 @@ final class ConfigScreenClientTest {
 	}
 
 	static void captureOrganizedCategories(FabricClientTestContext context, String screenshotName) {
-		for (String categoryName : List.of("recipes", "input", "cheating", "ingredientList", "search", "search.completion", "search.matching", "lookups", "advanced")) {
+		for (String categoryName : List.of("recipes", "input", "cheating", "ingredientList", "search", "search.completion", "search.matching", "search.pinyin", "lookups", "advanced")) {
 			context.runOnClient(client -> {
 				Screen screen = Objects.requireNonNull(client.screen);
 				ConfigScreenModel model = getScreenModel(screen);

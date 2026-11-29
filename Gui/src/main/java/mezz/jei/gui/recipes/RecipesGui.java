@@ -260,13 +260,15 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 		this.recipeGuiTabs = new RecipeGuiTabs(this.logic, recipeManager, guiHelper);
 		this.optionButtons = new RecipeOptionButtons(this.logic::goToFirstPage);
 		IClientConfig clientConfig = Internal.getClientConfigs().getClientConfig();
-		this.recipeSearchField = new RecipeSearchTextField(clientConfig, ingredientListOverlay.getKeyboardFocus());
-		this.recipeSearchField.setResponder(filterSettings::setDraftQuery);
+		this.recipeSearchField = new RecipeSearchTextField(clientConfig, ingredientListOverlay.getKeyboardFocus(),
+			ingredientListOverlay.getSearchCompletionProvider(), () -> !filterSettings.getAppliedQuery().isBlank() &&
+				filterSettings.getDraftQuery().equals(filterSettings.getAppliedQuery()) && navigationLogic.hasNoSearchResults());
 		this.recipeSearchInputHandler = new RecipeSearchInputHandler(
 			recipeSearchField,
 			filterSettings,
 			this::applyRecipeResultFilter,
-			this::isOpen
+			this::isOpen,
+			() -> !RecipeGuiLogic.usesLowMemorySearch(Internal.getClientConfigs().isLowMemorySearchEnabled())
 		);
 		this.filterMenu = new mezz.jei.gui.recipes.filtering.RecipeFilterMenu(filterSettings, this::applyRecipeResultFilter, recipeGuiTabs::getCategoryUnderMouse);
 		this.filterModeButton = new IconButton(
@@ -695,6 +697,7 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 		this.layouts.tick();
 		this.optionButtons.tick();
 		this.filterModeButton.tick();
+		recipeSearchInputHandler.tick();
 		this.logic.tick();
 	}
 
@@ -915,6 +918,7 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 
 	@Override
 	public void onClose() {
+		recipeSearchInputHandler.resetInput();
 		filterMenu.resetInput();
 		logic.clearRecipeResultSnapshot();
 		resizeDrag = null;
@@ -938,6 +942,7 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 	}
 
 	public void stopRecipeSearch() {
+		recipeSearchInputHandler.resetInput();
 		logic.stopRecipeSearch();
 	}
 
@@ -945,9 +950,7 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 	public void show(List<IFocus<?>> focuses) {
 		prepareForLookup();
 		IFocusGroup checkedFocuses = focusFactory.createFocusGroup(focuses);
-		if (logic.showFocus(checkedFocuses) && !isOpen()) {
-			open();
-		}
+		finishLookup(logic.showFocus(checkedFocuses));
 	}
 
 	@Override
@@ -963,9 +966,7 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 		ErrorUtil.checkNotEmpty(recipeTypes, "recipeTypes");
 		prepareForLookup();
 
-		if (logic.showCategories(recipeTypes) && !isOpen()) {
-			open();
-		}
+		finishLookup(logic.showCategories(recipeTypes));
 	}
 
 	@Override
@@ -1006,9 +1007,7 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 		IFocusGroup checkedFocuses = focusFactory.createFocusGroup(focuses);
 
 		IFocusedRecipes<T> focusedRecipes = new StaticFocusedRecipes<>(recipeCategory, recipes);
-		if (logic.showRecipes(focusedRecipes, checkedFocuses) && !isOpen()) {
-			open();
-		}
+		finishLookup(logic.showRecipes(focusedRecipes, checkedFocuses));
 	}
 
 	public <T> void showBookmarkedRecipe(RecipeBookmark<T, ?> bookmark, List<IFocus<?>> focuses) {
@@ -1197,6 +1196,15 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 		return navigationLogic.getNavigationTargetTitle(direction);
 	}
 
+	private boolean finishLookup(boolean opened) {
+		if (opened) {
+			restoreSearchField();
+			if (!isOpen())
+				open();
+		}
+		return opened;
+	}
+
 	private void prepareForLookup() {
 		if (isOpen()) {
 			captureCurrentInputSelections();
@@ -1210,16 +1218,20 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 	}
 
 	private void restoreNavigationView() {
+		restoreSearchField();
+		layouts.restoreInputSelections(navigationLogic.getCurrentInputSelections());
+	}
+
+	private void restoreSearchField() {
+		recipeSearchInputHandler.resetInput();
 		filterSettings.restore(navigationLogic.getFilterMode(), navigationLogic.getSearchQueryText());
 		filterSettings.setScope(navigationLogic.getSearchScope());
 		recipeSearchField.setValue(filterSettings.getDraftQuery());
-		recipeSearchField.clearFocus();
-		layouts.restoreInputSelections(navigationLogic.getCurrentInputSelections());
 	}
 
 	private boolean showAllRecipes() {
 		captureCurrentInputSelections();
-		return logic.showAllRecipes();
+		return finishLookup(logic.showAllRecipes());
 	}
 
 	public void forward() {
@@ -1331,10 +1343,11 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 	}
 
 	private boolean blocksRecipeHover(double mouseX, double mouseY) {
-		return filterMenu.isOpen() || recipeGuiTabs.getTopBarControlsArea().contains(mouseX, mouseY);
+		return filterMenu.isOpen() || recipeSearchField.isCompletionMouseOver(mouseX, mouseY) || recipeGuiTabs.getTopBarControlsArea().contains(mouseX, mouseY);
 	}
 
 	private void openRecipeFilterMenu() {
+		recipeSearchInputHandler.clearFocus();
 		filterMenu.open(filterModeButton.getArea());
 	}
 

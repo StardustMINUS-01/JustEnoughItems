@@ -13,6 +13,10 @@ public class SearchTokenizer {
 	}
 
 	public static List<Token> tokenize(String filterText, java.util.function.Predicate<String> prefixPredicate) {
+		return tokenize(filterText, prefixPredicate, false);
+	}
+
+	private static List<Token> tokenize(String filterText, java.util.function.Predicate<String> prefixPredicate, boolean requireClosedTerm) {
 		List<Token> tokens = new ArrayList<>();
 
 		if (filterText.isEmpty()) {
@@ -108,6 +112,10 @@ public class SearchTokenizer {
 			current.append(c);
 		}
 
+		if (requireClosedTerm && (insideQuotes || escaped)) {
+			return List.of();
+		}
+
 		// Handle remaining text
 		if (!current.isEmpty() || insideQuotes) {
 			addToken(tokens, current, exclusion, tokenStart, tokenEnd);
@@ -136,6 +144,35 @@ public class SearchTokenizer {
 		if (!text.isEmpty()) {
 			tokens.add(new Token(text, exclusion, false, start, end));
 		}
+	}
+
+	public static List<Token> tokenizeRecipe(String text) {
+		return tokenize(text, SearchTokenizer::isRecipePrefix);
+	}
+
+	private static boolean isRecipePrefix(String token) {
+		return hasRecipeRole(token, 0) ? token.length() == 2 || isPrefix(token.substring(2)) : isPrefix(token);
+	}
+
+	public static boolean hasCompleteRecipeTermAtEnd(String text) {
+		String trimmed = text.stripTrailing();
+		var tokens = tokenize(trimmed, SearchTokenizer::isRecipePrefix, true);
+		if (tokens.isEmpty())
+			return false;
+		var last = tokens.getLast();
+		if (last.operator() || last.end() != trimmed.length())
+			return false;
+		int tokenStart = last.start() + (last.exclusion() ? 1 : 0);
+		int start = tokenStart;
+		if (hasRecipeRole(trimmed, start))
+			start += 2;
+		if (start < trimmed.length() && "@#$%^&".indexOf(trimmed.charAt(start)) >= 0)
+			start++;
+		return last.text().length() > start - tokenStart;
+	}
+
+	public static boolean hasRecipeRole(String text, int start) {
+		return start + 1 < text.length() && text.charAt(start + 1) == ':' && "iocr".indexOf(Character.toLowerCase(text.charAt(start))) >= 0;
 	}
 
 	private static boolean isPrefix(String text) {

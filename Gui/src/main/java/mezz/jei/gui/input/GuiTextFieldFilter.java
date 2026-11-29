@@ -42,6 +42,11 @@ public class GuiTextFieldFilter extends EditBox implements ISearchField {
 	}
 
 	public GuiTextFieldFilter(BooleanSupplier filterEmpty, IClientConfig clientConfig, ISearchCompletionProvider searchCompletionProvider, GuiKeyboardFocus keyboardFocus, Component message) {
+		this(filterEmpty, clientConfig, searchCompletionProvider, keyboardFocus, message, false);
+	}
+
+	protected GuiTextFieldFilter(BooleanSupplier filterEmpty, IClientConfig clientConfig, ISearchCompletionProvider searchCompletionProvider,
+		GuiKeyboardFocus keyboardFocus, Component message, boolean recipeRoles) {
 		super(Minecraft.getInstance().font, 0, 0, 0, 0, message);
 		this.filterEmpty = filterEmpty;
 		this.clientConfig = clientConfig;
@@ -54,11 +59,11 @@ public class GuiTextFieldFilter extends EditBox implements ISearchField {
 		this.completionOverlay = new SearchCompletionOverlay(
 			searchCompletionProvider,
 			textures.getCompletionOverlayBackground(),
-			() -> clientConfig.maxSearchCompletionRows().get()
+			() -> clientConfig.maxSearchCompletionRows().get(), recipeRoles
 		);
 		this.backgroundBounds = ImmutableRect2i.EMPTY;
 		setBordered(false);
-		setFormatter(new SearchSyntaxHighlighter(filterEmpty, this::getValue, searchCompletionProvider)::format);
+		setFormatter(new SearchSyntaxHighlighter(filterEmpty, this::getValue, searchCompletionProvider, recipeRoles)::format);
 	}
 
 	@Override
@@ -112,6 +117,8 @@ public class GuiTextFieldFilter extends EditBox implements ISearchField {
 	public void setFocused(boolean focused) {
 		if (isFocused() != focused) {
 			super.setFocused(focused);
+			if (!focused)
+				hideCompletion();
 			history.add(getValue());
 		}
 	}
@@ -152,6 +159,14 @@ public class GuiTextFieldFilter extends EditBox implements ISearchField {
 
 	public boolean isCompletionVisible() {
 		return isFocused() && completionOverlay.isVisible();
+	}
+
+	public boolean hasSelectedCompletion() {
+		return isCompletionVisible() && completionOverlay.hasExplicitSelection(getValue(), getCursorPosition());
+	}
+
+	public boolean hasSelectableCompletion() {
+		return isCompletionVisible() && completionOverlay.hasSelectableCandidate();
 	}
 
 	public void moveCompletion(int delta) {

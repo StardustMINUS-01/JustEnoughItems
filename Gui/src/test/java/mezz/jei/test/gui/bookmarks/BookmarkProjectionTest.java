@@ -59,6 +59,20 @@ public class BookmarkProjectionTest {
 	}
 
 	@Test
+	public void protectsBuiltInChaptersBeforeLoadingBookmarks() {
+		var book = book();
+		book.removeFavorite(createKey(item(Items.COAL)));
+		int favorites = book.getChapters().getFirst().id();
+		int normal = book.getActiveChapterId();
+		Assertions.assertFalse(book.deleteChapter(favorites));
+		Assertions.assertFalse(book.canDeleteChapter(normal));
+		int extra = book.createChapter();
+		Assertions.assertTrue(book.canDeleteChapter(extra));
+		Assertions.assertTrue(book.deleteChapter(extra));
+		Assertions.assertFalse(book.deleteChapter(normal));
+	}
+
+	@Test
 	public void editsIndependentOutputPreferencesAcrossChapters() {
 		var book = book();
 		var normal = book.createChapter();

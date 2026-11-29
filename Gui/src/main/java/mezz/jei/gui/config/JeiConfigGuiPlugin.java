@@ -108,7 +108,8 @@ public class JeiConfigGuiPlugin implements IConfigGuiPlugin {
 	private static void configureSearchValues(IConfigScreenCategoryBuilder search, IClientConfigs clientConfigs) {
 		IClientConfig clientConfig = clientConfigs.getClientConfig();
 		search.addValue(clientConfig.searchBarPosition())
-			.addValue(clientConfig.hideIngredientsWhenNotSearching());
+			.addValue(clientConfig.hideIngredientsWhenNotSearching())
+			.addValueByName("lowMemorySlowSearchEnabled");
 		addNestedCategory(search, "completion", "jei.config.client.search.completion")
 			.addValues(List.of(
 				clientConfig.searchCompletionEnabled(),
@@ -116,6 +117,10 @@ public class JeiConfigGuiPlugin implements IConfigGuiPlugin {
 			));
 
 		var filterConfig = clientConfigs.getIngredientFilterConfig();
+		if (filterConfig instanceof mezz.jei.common.config.IngredientFilterConfig nativeConfig) {
+			var pinyin = addNestedCategory(search, "pinyin", "jei.config.client.search.pinyin");
+			nativeConfig.pinyinOptions().values().forEach(pinyin::addValue);
+		}
 		addNestedCategory(search, "matching", "jei.config.client.search.matching")
 			.addValues(List.of(
 				filterConfig.modNameSearchMode(),

@@ -45,7 +45,7 @@ public final class RecipeSearchQuery {
 	public static RecipeSearchQuery parse(String query) {
 		List<List<SearchTerm>> alternatives = new ArrayList<>();
 		List<SearchTerm> current = new ArrayList<>();
-		for (var token : SearchTokenizer.tokenize(query, RecipeSearchQuery::isSearchPrefix)) {
+		for (var token : SearchTokenizer.tokenizeRecipe(query)) {
 			if (token.operator()) {
 				if (!current.isEmpty()) {
 					alternatives.add(List.copyOf(current));
@@ -271,15 +271,6 @@ public final class RecipeSearchQuery {
 	public boolean matchesInputCandidate(ITypedIngredient<?> ingredient, BiPredicate<ITypedIngredient<?>, String> matcher) {
 		return inputAlternatives.isEmpty() || inputAlternatives.stream()
 			.anyMatch(alternative -> alternative.stream().allMatch(term -> term.excluded() != matcher.test(ingredient, term.ingredientToken())));
-	}
-
-	private static boolean isSearchPrefix(String text) {
-		if (text.length() >= 2 && text.charAt(1) == ':' && "iocr".indexOf(Character.toLowerCase(text.charAt(0))) >= 0) {
-			text = text.substring(2);
-			if (text.isEmpty())
-				return true;
-		}
-		return text.length() == 1 && !Character.isLetterOrDigit(text.charAt(0)) && text.charAt(0) != '-' && text.charAt(0) != '|';
 	}
 
 	enum Scope {

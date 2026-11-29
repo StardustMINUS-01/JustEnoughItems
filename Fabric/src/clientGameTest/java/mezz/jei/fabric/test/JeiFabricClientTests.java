@@ -27,6 +27,7 @@ public final class JeiFabricClientTests implements ClientModInitializer {
 			case "creativeInventory" -> JeiFabricCreativeInventoryClientGameTest.register();
 			case "fluidIngredients" -> FluidIngredientGameTests.register();
 			case "keyMapping" -> JeiFabricKeyMappingClientTests.register();
+			case "configScreen" -> FabricClientTestRunner.register("fabric-client-gametest", "configScreen", ConfigScreenClientTest::runFromMenu);
 			case "textInput" -> FabricClientTestRunner.register(JeiFabricKeyMappingClientTests.getTextInputTestCase());
 			case "keyboardNavigation" -> FabricClientTestRunner.register("fabric-client-keyboard-navigation", "ingredientList", () -> {
 				try (FabricClientTestWorld ignored = FabricClientTestWorld.create()) {
@@ -45,7 +46,7 @@ public final class JeiFabricClientTests implements ClientModInitializer {
 				"unknown-test-suite",
 				() -> {
 					throw new IllegalArgumentException(
-						"Unknown JEI Fabric client test suite '" + testSuite + "'. Expected one of: all, recipeSync, creativeInventory, fluidIngredients, keyMapping, textInput, keyboardNavigation, guiResize"
+						"Unknown JEI Fabric client test suite '" + testSuite + "'. Expected one of: all, recipeSync, creativeInventory, fluidIngredients, keyMapping, configScreen, textInput, keyboardNavigation, guiResize"
 					);
 				}
 			);
