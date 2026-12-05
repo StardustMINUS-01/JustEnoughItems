@@ -6,11 +6,7 @@ import mezz.jei.common.input.UserInput;
 import mezz.jei.common.input.interaction.IInputInteraction;
 import mezz.jei.common.input.interaction.MouseDrag;
 import mezz.jei.gui.bookmarks.BookmarkGroupManager;
-import mezz.jei.gui.favorites.FavoriteRecipeElement;
-import mezz.jei.gui.favorites.FavoriteRecipePanelState;
 import mezz.jei.gui.input.InputModifiers;
-import mezz.jei.gui.overlay.bookmarks.BookmarkOverlay.FavoriteRecipeElementPanelSlot;
-import mezz.jei.gui.overlay.bookmarks.BookmarkOverlay.FavoriteRecipeRowPanelSlot;
 import mezz.jei.gui.overlay.bookmarks.BookmarkOverlayLayout.GroupPanelSlot;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -18,7 +14,7 @@ import net.minecraft.client.gui.screens.Screen;
 import java.util.Optional;
 
 /**
- * Drag handlers for sorting bookmark groups and favorite recipe rows.
+ * Drag handlers for sorting bookmark groups.
  */
 public final class BookmarkOverlayDragHandlers {
 	private static final int GROUP_PANEL_DRAG_THRESHOLD_MS = 250;
@@ -47,18 +43,6 @@ public final class BookmarkOverlayDragHandlers {
 				overlay.setPageButtonsForcePressed(hovered == PageFlipHover.Direction.NEXT, hovered == PageFlipHover.Direction.PREVIOUS);
 				overlay.getContents().updateLayout(false);
 				state.updateProjectedSlotOverlayAreas(overlay.getProjectedPanelSlots());
-			}
-		}
-	}
-
-	void updateFavoriteSortDrag(int mouseX, int mouseY) {
-		FavoriteRecipeSortDragState state = overlay.getFavoriteSortDragState();
-		if (state != null) {
-			boolean changed = state.update(overlay.getFavoriteRecipes(), overlay.getFavoritePanelState(),
-				overlay.getFavoriteRecipeElementPanelSlots(), mouseX, mouseY, System.currentTimeMillis());
-			if (changed || state.isActive()) {
-				overlay.getFavoriteContents().updateLayout(false);
-				state.updateProjectedSlotOverlayAreas(overlay.getFavoriteRecipeElementPanelSlots());
 			}
 		}
 	}
@@ -113,42 +97,4 @@ public final class BookmarkOverlayDragHandlers {
 		overlay.setPageButtonsForcePressed(false, false);
 	}
 
-	Optional<IInputInteraction> beginFavoriteSortDrag(Screen screen, UserInput input) {
-		if (overlay.getFavoritePanelState().displayMode() != FavoriteRecipePanelState.DisplayMode.RECIPE_ROWS ||
-			!input.isMouseInput() || input.getKey().getValue() != InputConstants.MOUSE_BUTTON_LEFT || !InputModifiers.hasShift(input)
-		) {
-			return Optional.empty();
-		}
-		Optional<FavoriteRecipeRowPanelSlot> row = overlay.getFavoriteRecipeRowPanelSlotUnderMouse(input.getMouseX(), input.getMouseY());
-		if (row.isPresent()) {
-			overlay.setFavoriteSortDragState(FavoriteRecipeSortDragState.recipe(row.get().recipe(), row.get().area(),
-				input.getMouseX(), input.getMouseY(), System.currentTimeMillis(), GROUP_PANEL_DRAG_THRESHOLD_MS));
-			return Optional.of(MouseDrag.forIngredient(ignored -> stopFavoriteSortDrag(), this::stopFavoriteSortDrag));
-		}
-		Optional<FavoriteRecipeElementPanelSlot> slot = overlay.getFavoriteRecipeElementSlotUnderMouse(input.getMouseX(), input.getMouseY());
-		if (slot.isEmpty()) {
-			return Optional.empty();
-		}
-		FavoriteRecipeElement<?> element = slot.get().element();
-		if (element.isFavoriteTarget()) {
-			overlay.setFavoriteSortDragState(FavoriteRecipeSortDragState.recipe(element.getFocusedRecipe(), slot.get().area(),
-				input.getMouseX(), input.getMouseY(), System.currentTimeMillis(), GROUP_PANEL_DRAG_THRESHOLD_MS));
-			return Optional.of(MouseDrag.forIngredient(ignored -> stopFavoriteSortDrag(), this::stopFavoriteSortDrag));
-		}
-		return element.getRecipeInputKey().map(inputKey -> {
-			overlay.setFavoriteSortDragState(FavoriteRecipeSortDragState.input(element.getFocusedRecipe(), inputKey, slot.get().area(),
-				input.getMouseX(), input.getMouseY(), System.currentTimeMillis(), GROUP_PANEL_DRAG_THRESHOLD_MS));
-			return MouseDrag.forIngredient(ignored -> stopFavoriteSortDrag(), this::stopFavoriteSortDrag);
-		});
-	}
-
-	void stopFavoriteSortDrag() {
-		FavoriteRecipeSortDragState state = overlay.getFavoriteSortDragState();
-		if (state != null) {
-			state.stop();
-			overlay.setFavoriteSortDragState(null);
-			overlay.getFavoritePanelState().clearSortDragHiddenElements();
-			overlay.getFavoriteContents().updateLayout(false);
-		}
-	}
 }

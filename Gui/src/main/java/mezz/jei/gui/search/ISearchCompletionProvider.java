@@ -11,5 +11,7 @@ public interface ISearchCompletionProvider {
 
 	Collection<PrefixInfo<IListElementInfo<?>, IListElement<?>>> getAllPrefixInfos();
 
-	Collection<IListElementInfo<?>> getAllElementInfos();
+	Collection<String> getCompletionStrings(PrefixInfo<IListElementInfo<?>, IListElement<?>> prefix);
+
+	int getPinyinFlags();
 }

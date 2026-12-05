@@ -45,8 +45,6 @@ public class Textures {
 	private final IDrawableStatic configButtonCheatIcon;
 	private final IDrawableStatic bookmarkButtonDisabledIcon;
 	private final IDrawableStatic bookmarkButtonEnabledIcon;
-	private final IDrawableStatic favoriteButtonDisabledIcon;
-	private final IDrawableStatic favoriteButtonEnabledIcon;
 	private final IDrawableStatic historyButtonDisabledIcon;
 	private final IDrawableStatic historyButtonEnabledICon;
 	private final IDrawableStatic infoIcon;
@@ -130,8 +128,6 @@ public class Textures {
 		this.configButtonCheatIcon = createGuiSprite("icons/config_button_cheat", 16, 16);
 		this.bookmarkButtonDisabledIcon = createGuiSprite("icons/bookmark_button_disabled", 16, 16);
 		this.bookmarkButtonEnabledIcon = createGuiSprite("icons/bookmark_button_enabled", 16, 16);
-		this.favoriteButtonDisabledIcon = createGuiSprite("icons/favorite_button_disabled", 16, 16);
-		this.favoriteButtonEnabledIcon = createGuiSprite("icons/favorite_button_enabled", 16, 16);
 		this.historyButtonDisabledIcon = createGuiSprite("icons/history_button_disabled", 16, 16);
 		this.historyButtonEnabledICon = createGuiSprite("icons/history_button_enabled", 16, 16);
 		this.infoIcon = createGuiSprite("icons/info", 16, 16);
@@ -230,14 +226,6 @@ public class Textures {
 
 	public IDrawableStatic getBookmarkButtonEnabledIcon() {
 		return bookmarkButtonEnabledIcon;
-	}
-
-	public IDrawableStatic getFavoriteButtonDisabledIcon() {
-		return favoriteButtonDisabledIcon;
-	}
-
-	public IDrawableStatic getFavoriteButtonEnabledIcon() {
-		return favoriteButtonEnabledIcon;
 	}
 
 	public IDrawableStatic getHistoryButtonDisabledIcon() {

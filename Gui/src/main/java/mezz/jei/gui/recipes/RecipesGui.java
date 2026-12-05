@@ -1,5 +1,14 @@
 package mezz.jei.gui.recipes;
 
+import mezz.jei.api.gui.builder.ITooltipBuilder;
+import mezz.jei.common.gui.IRecipeSlotHotkeyScreenInternal;
+import mezz.jei.api.recipe.RecipeIngredientRole;
+import java.util.EnumSet;
+import mezz.jei.gui.compat.ExternalIngredientSearchHandlerRegistry;
+import mezz.jei.gui.compat.ae2.Ae2RecipeChainPatternEncodingBridgeRegistry;
+import mezz.jei.gui.bookmarks.hotkeys.BookmarkAutoCraftingActivator;
+import mezz.jei.common.gui.BookmarkHotkeyTooltipUtil;
+import mezz.jei.common.gui.BookmarkHotkeyTooltipUtil.IngredientAction;
 import mezz.jei.gui.ingredients.IngredientFilter;
 import mezz.jei.gui.recipes.filtering.RecipeFilterMenu;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -52,7 +61,6 @@ import mezz.jei.common.util.MathUtil;
 import mezz.jei.common.util.StringUtil;
 import mezz.jei.gui.bookmarks.BookmarkList;
 import mezz.jei.gui.bookmarks.RecipeBookmark;
-import mezz.jei.gui.config.FavoriteRecipeConfig;
 import mezz.jei.gui.elements.IconButton;
 import mezz.jei.gui.favorites.FavoriteRecipeInputs;
 import mezz.jei.gui.favorites.FavoriteRecipeStore;
@@ -89,15 +97,13 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
-public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSource {
+public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSource, IRecipeSlotHotkeyScreenInternal {
 	private static final int borderPadding = 6;
 	private static final int navBarPadding = 2;
 	private static final int titleInnerPadding = 14;
@@ -116,12 +122,9 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 	private final List<IRecipeButtonControllerFactory> recipeButtonControllerFactories;
 	private final IFocusFactory focusFactory;
 	private final IngredientListOverlay ingredientListOverlay;
-	private final FavoriteRecipeStore favoriteRecipes;
-	private final FavoriteRecipeConfig favoriteRecipeConfig;
 	private final FavoriteTreeBookmarkWriter favoriteTreeBookmarkWriter;
 	private final Runnable showBookmarkPanel;
-	private final Runnable showFavoritePanel;
-	private final Map<FocusedRecipe, Map<Integer, FavoriteRecipeStore.FavoriteSlotInput>> pendingFavoriteInputs = new HashMap<>();
+	private @Nullable FavoriteRecipeStore.Entry pendingFavorite;
 
 	private int headerHeight;
 
@@ -184,11 +187,8 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 		IGuiHelper guiHelper,
 		FocusUtil focusUtil,
 		IngredientListOverlay ingredientListOverlay,
-		FavoriteRecipeStore favoriteRecipes,
-		FavoriteRecipeConfig favoriteRecipeConfig,
 		FavoriteTreeBookmarkWriter favoriteTreeBookmarkWriter,
 		Runnable showBookmarkPanel,
-		Runnable showFavoritePanel,
 		Supplier<RecipePreferenceRules> preferenceRulesSupplier,
 		ISearchStorageBuilderFactory searchStorageBuilderFactory
 	) {
@@ -199,11 +199,8 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 		this.recipeButtonControllerFactories = recipeManager.getRecipeButtonControllerFactories();
 		this.keyBindings = keyBindings;
 		this.ingredientListOverlay = ingredientListOverlay;
-		this.favoriteRecipes = favoriteRecipes;
-		this.favoriteRecipeConfig = favoriteRecipeConfig;
 		this.favoriteTreeBookmarkWriter = favoriteTreeBookmarkWriter;
 		this.showBookmarkPanel = showBookmarkPanel;
-		this.showFavoritePanel = showFavoritePanel;
 		this.navigationLogic = new RecipeGuiLogic(
 			recipeManager,
 			ingredientManager,
@@ -222,13 +219,15 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 		this.recipeGuiTabs = new RecipeGuiTabs(this.logic, recipeManager, guiHelper);
 		this.filterMenu = new RecipeFilterMenu(filterSettings, this::applyRecipeResultFilter, recipeGuiTabs::getCategoryUnderMouse);
 		this.optionButtons = new RecipeOptionButtons(this.logic::goToFirstPage);
-		this.recipeSearchField = new RecipeSearchTextField();
-		this.recipeSearchField.setResponder(filterSettings::setDraftQuery);
+		this.recipeSearchField = new RecipeSearchTextField(Internal.getClientConfigs().getClientConfig(), ingredientListOverlay.getKeyboardFocus(),
+			ingredientListOverlay.getSearchCompletionProvider(), () -> !filterSettings.getAppliedQuery().isBlank() &&
+				filterSettings.getDraftQuery().equals(filterSettings.getAppliedQuery()) && navigationLogic.hasNoSearchResults());
 		this.recipeSearchInputHandler = new RecipeSearchInputHandler(
 			recipeSearchField,
 			filterSettings,
 			this::applyRecipeResultFilter,
-			this::isOpen
+			this::isOpen,
+			() -> !RecipeGuiLogic.usesLowMemorySearch(Internal.getClientConfigs().isLowMemorySearchEnabled())
 		);
 		this.filterModeButton = new IconButton(
 			new RecipeFilterModeButtonController(filterSettings, this::openRecipeFilterMenu)
@@ -639,7 +638,7 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 		this.layouts.tick(getParentContainerMenu());
 		this.optionButtons.tick();
 		this.filterModeButton.tick();
-		this.recipeSearchField.tick();
+		this.recipeSearchInputHandler.tick();
 		this.logic.tick(getParentContainerMenu());
 	}
 
@@ -705,12 +704,28 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 			.build();
 	}
 
+	public void invalidateRecipeSearch() {
+		logic.clearRecipeResultSnapshot();
+		if (isOpen())
+			applyRecipeResultFilter();
+	}
+
+	public void stopRecipeSearch() {
+		recipeSearchInputHandler.resetInput();
+		logic.stopRecipeSearch();
+	}
+
+	public void tickRecipeWarmup(boolean lowMemory) {
+		navigationLogic.tickRecipeWarmup(lowMemory);
+	}
+
 	public void setIngredientSearch(IngredientFilter ingredientFilter) {
 		navigationLogic.setIngredientSearch(ingredientFilter);
 	}
 
 	private void openRecipeFilterMenu() {
 		interactiveIngredientTooltipController.hide();
+		recipeSearchInputHandler.clearFocus();
 		filterMenu.open(filterModeButton.getArea());
 	}
 
@@ -844,6 +859,8 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 	@Override
 	public void removed() {
 		resizeInputHandler.resetInput();
+		recipeSearchInputHandler.resetInput();
+		filterMenu.resetInput();
 		inputHandler.resetInput();
 		interactiveIngredientTooltipController.hide();
 		super.removed();
@@ -851,6 +868,8 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 
 	@Override
 	public void onClose() {
+		recipeSearchInputHandler.resetInput();
+		filterMenu.resetInput();
 		logic.clearRecipeResultSnapshot();
 		resizeDrag = null;
 		inputHandler.resetInput();
@@ -870,9 +889,7 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 	public void show(List<IFocus<?>> focuses) {
 		prepareForLookup();
 		IFocusGroup checkedFocuses = focusFactory.createFocusGroup(focuses);
-		if (logic.showFocus(checkedFocuses) && !isOpen()) {
-			open();
-		}
+		finishLookup(logic.showFocus(checkedFocuses));
 	}
 
 	@Override
@@ -880,9 +897,7 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 		ErrorUtil.checkNotEmpty(recipeTypes, "recipeTypes");
 		prepareForLookup();
 
-		if (logic.showCategories(recipeTypes) && !isOpen()) {
-			open();
-		}
+		finishLookup(logic.showCategories(recipeTypes));
 	}
 
 	@Override
@@ -893,26 +908,12 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 		IFocusGroup checkedFocuses = focusFactory.createFocusGroup(focuses);
 
 		IFocusedRecipes<T> focusedRecipes = new StaticFocusedRecipes<>(recipeCategory, recipes);
-		if (logic.showRecipes(focusedRecipes, checkedFocuses) && !isOpen()) {
-			open();
-		}
+		finishLookup(logic.showRecipes(focusedRecipes, checkedFocuses));
 	}
 
-	public <T> void showRecipesWithFavoriteInputs(
-		IRecipeCategory<T> recipeCategory,
-		List<T> recipes,
-		List<IFocus<?>> focuses,
-		Map<Integer, FavoriteRecipeStore.FavoriteSlotInput> inputs
-	) {
-		if (!recipes.isEmpty()) {
-			T recipe = recipes.get(0);
-			ResourceLocation recipeUid = recipeCategory.getRegistryName(recipe);
-			if (recipeUid != null) {
-				FocusedRecipe focusedRecipe = new FocusedRecipe(recipeCategory.getRecipeType().getUid(), recipeUid);
-				pendingFavoriteInputs.put(focusedRecipe, Map.copyOf(inputs));
-			}
-		}
-		showRecipes(recipeCategory, recipes, focuses);
+	public <T> void showBookmarkedRecipe(RecipeBookmark<T, ?> bookmark, List<IFocus<?>> focuses) {
+		pendingFavorite = bookmarks.getFavoriteBinding(bookmark).orElse(null);
+		showRecipes(bookmark.getRecipeCategory(), List.of(bookmark.getRecipe()), focuses);
 	}
 
 	@Override
@@ -927,7 +928,9 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 	}
 
 	public Optional<IRecipeLayoutWithButtons<?>> getRecipeLayoutUnderMouse(double mouseX, double mouseY) {
-		if (!isOpen() || filterMenu.isOpen() || interactiveIngredientTooltipController.containsMouse(mouseX, mouseY)) {
+		if (!isOpen() || filterMenu.isOpen() || recipeSearchField.isCompletionMouseOver(mouseX, mouseY) ||
+			recipeGuiTabs.getTopBarControlsArea().contains(mouseX, mouseY) || interactiveIngredientTooltipController.containsMouse(mouseX, mouseY)
+		) {
 			return Optional.empty();
 		}
 		return layouts.getRecipeLayoutUnderMouse(mouseX, mouseY);
@@ -954,6 +957,15 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 		return navigationLogic.getNavigationTargetTitle(direction);
 	}
 
+	private void finishLookup(boolean success) {
+		if (success) {
+			restoreSearchField();
+			if (!isOpen()) {
+				open();
+			}
+		}
+	}
+
 	private void prepareForLookup() {
 		if (isOpen()) {
 			captureCurrentInputSelections();
@@ -967,11 +979,15 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 	}
 
 	private void restoreNavigationView() {
+		restoreSearchField();
+		layouts.restoreInputSelections(navigationLogic.getCurrentInputSelections());
+	}
+
+	private void restoreSearchField() {
+		recipeSearchInputHandler.resetInput();
 		filterSettings.restore(navigationLogic.getFilterMode(), navigationLogic.getSearchQueryText());
 		filterSettings.setScope(navigationLogic.getSearchScope());
 		recipeSearchField.setValue(filterSettings.getDraftQuery());
-		recipeSearchField.setFocused(false);
-		layouts.restoreInputSelections(navigationLogic.getCurrentInputSelections());
 	}
 
 	private boolean showAllRecipes() {
@@ -985,6 +1001,33 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 
 	public void forward() {
 		logic.forward();
+	}
+
+	@Override
+	public void addSlotHotkeys(ITooltipBuilder tooltip, IRecipeSlotDrawable slot, ITypedIngredient<?> ingredient) {
+		var hovered = getRecipeLayoutWithSlotUnderMouse(MouseUtil.getX(), MouseUtil.getY());
+		if (hovered.isEmpty() || hovered.get().slotUnderMouse().slot() != slot)
+			return;
+
+		boolean altDown = Screen.hasAltDown();
+		boolean controlDown = Screen.hasControlDown();
+		var menu = getParentContainerMenu();
+		var actions = EnumSet.noneOf(IngredientAction.class);
+		if (ingredient.getItemStack().isPresent())
+			actions.add(IngredientAction.COPY_COMPONENTS);
+		if (controlDown && menu != null) {
+			var bridge = Ae2RecipeChainPatternEncodingBridgeRegistry.getBridge();
+			if (bridge.isAvailable() && bridge.isPatternEncodingTerminal(menu))
+				actions.add(IngredientAction.ENCODE_PATTERN);
+		}
+		if (controlDown && ExternalIngredientSearchHandlerRegistry.search(this, ingredient, true))
+			actions.add(IngredientAction.SEARCH_TERMINAL);
+		if (altDown && slot.getRole() == RecipeIngredientRole.OUTPUT) {
+			actions.add(IngredientAction.FAVORITE_RECIPE);
+			if (BookmarkAutoCraftingActivator.canCraftRecipe(hovered.get().layout(), menu))
+				actions.add(IngredientAction.CRAFT);
+		}
+		BookmarkHotkeyTooltipUtil.addIngredientHotkeys(tooltip, Internal.getKeyMappings(), altDown, controlDown, actions);
 	}
 
 	public Optional<RecipeGuiLayouts.RecipeLayoutUnderMouse> getRecipeLayoutWithSlotUnderMouse(double mouseX, double mouseY) {
@@ -1136,17 +1179,20 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 			navigationLogic::matchesInputCandidate
 		) : new InputSlotSelectionState(ingredientManager);
 		inputSlotSelectionState.applyCandidateFilter(recipeLayoutDrawable);
-		Optional.ofNullable(getFocusedRecipe(recipeLayoutDrawable))
-			.map(pendingFavoriteInputs::remove)
-			.ifPresent(inputs -> FavoriteRecipeInputs.apply(recipeLayoutDrawable, inputs, inputSlotSelectionState));
+		var favorite = pendingFavorite;
+		if (favorite != null && favorite.recipe().equals(getFocusedRecipe(recipeLayoutDrawable))) {
+			pendingFavorite = null;
+			FavoriteRecipeInputs.apply(recipeLayoutDrawable, favorite.inputs(), inputSlotSelectionState);
+		} else {
+			favorite = null;
+		}
 		RecipeFavoriteButton favoriteButton = RecipeFavoriteButton.create(
 			recipeLayoutDrawable,
 			ingredientManager,
 			favoriteTreeBookmarkWriter,
-			favoriteRecipes,
-			favoriteRecipeConfig,
+			bookmarks,
+			favorite == null ? null : favorite.target(),
 			showBookmarkPanel,
-			showFavoritePanel,
 			inputSlotSelectionState
 		);
 		return new RecipeLayoutForkExtras(

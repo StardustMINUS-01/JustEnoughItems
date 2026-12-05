@@ -2,6 +2,7 @@ package mezz.jei.library.gui.ingredients;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import mezz.jei.api.gui.builder.IIngredientConsumer;
+import mezz.jei.api.ingredients.rendering.IIngredientRenderContext;
 import mezz.jei.api.gui.builder.ITooltipBuilder;
 import mezz.jei.api.gui.drawable.IDrawable;
 import mezz.jei.api.gui.ingredient.IRecipeSlotDrawable;
@@ -171,15 +172,16 @@ public class RecipeSlot implements IRecipeSlotView, IRecipeSlotDrawable, IRecipe
 	}
 
 	private void addTooltip(ITooltipBuilder tooltip) {
+		var selected = getDisplayedIngredient();
 		if (tooltip instanceof JeiTooltip jeiTooltip) {
-			var selected = getDisplayedIngredient();
 			jeiTooltip.setInteractionSource(() -> getDisplayedIngredient().equals(selected));
 		}
-		getDisplayedIngredient()
-			.ifPresent(ingredient -> addIngredientTooltip(tooltip, ingredient));
+		selected.ifPresent(ingredient -> addIngredientTooltip(tooltip, ingredient));
 		for (IRecipeSlotRichTooltipCallback tooltipCallback : tooltipCallbacks) {
 			tooltipCallback.onRichTooltip(this, tooltip);
 		}
+		if (net.minecraft.client.Minecraft.getInstance().screen instanceof mezz.jei.common.gui.IRecipeSlotHotkeyScreenInternal screen)
+			selected.ifPresent(ingredient -> screen.addSlotHotkeys(tooltip, this, ingredient));
 	}
 
 	@Deprecated
@@ -329,7 +331,7 @@ public class RecipeSlot implements IRecipeSlotView, IRecipeSlotDrawable, IRecipe
 		final int y = this.rect.getY();
 
 		if (background != null) {
-			background.draw(guiGraphics, x, y);
+			background.draw(guiGraphics, x, y, IIngredientRenderContext.ICON);
 		}
 
 		RenderSystem.enableBlend();
@@ -344,7 +346,7 @@ public class RecipeSlot implements IRecipeSlotView, IRecipeSlotDrawable, IRecipe
 			poseStack.pushPose();
 			{
 				poseStack.translate(0, 0, SLOT_FOREGROUND_Z);
-				overlay.draw(guiGraphics, x, y);
+				overlay.draw(guiGraphics, x, y, IIngredientRenderContext.ICON);
 			}
 			poseStack.popPose();
 		}
@@ -382,7 +384,7 @@ public class RecipeSlot implements IRecipeSlotView, IRecipeSlotDrawable, IRecipe
 		IIngredientType<T> ingredientType = typedIngredient.getType();
 		IIngredientRenderer<T> ingredientRenderer = getIngredientRenderer(ingredientType);
 
-		SafeIngredientUtil.render(guiGraphics, ingredientRenderer, typedIngredient, xPos, yPos);
+		SafeIngredientUtil.render(guiGraphics, ingredientRenderer, typedIngredient, xPos, yPos, IIngredientRenderContext.INGREDIENT);
 	}
 
 	@Override
@@ -402,6 +404,7 @@ public class RecipeSlot implements IRecipeSlotView, IRecipeSlotDrawable, IRecipe
 		for (IRecipeSlotRichTooltipCallback tooltipCallback : tooltipCallbacks) {
 			tooltipCallback.onRichTooltip(this, tooltip);
 		}
+
 		return tooltip.getLegacyComponents();
 	}
 

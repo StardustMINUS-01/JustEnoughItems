@@ -119,9 +119,10 @@ public class BookmarkJsonConfig implements IBookmarkConfig {
 		if (Files.exists(path)) {
 			List<JsonElement> elements;
 			try {
-				elements = JsonArrayFileHelper.read(path, VERSION, (element, error) -> {});
-				if (elements.isEmpty()) {
-					elements = JsonArrayFileHelper.read(path, LEGACY_VERSION, (element, error) -> LOGGER.error("Encountered error when loading the bookmark config from file {}\n{}\n{}", path, element, error));
+				boolean[] wrongVersion = {false};
+				elements = JsonArrayFileHelper.read(path, VERSION, (element, error) -> wrongVersion[0] = true);
+				if (wrongVersion[0]) {
+					elements = JsonArrayFileHelper.read(path, LEGACY_VERSION, (element, error) -> { throw new com.google.gson.JsonSyntaxException(error); });
 					if (!elements.isEmpty()) {
 						Path backup = path.resolveSibling("bookmarks.before-chapters.json");
 						if (!Files.exists(backup)) {
@@ -134,6 +135,7 @@ public class BookmarkJsonConfig implements IBookmarkConfig {
 				return;
 			}
 			if (elements.isEmpty()) {
+				migrateFavorites(path, bookmarkList, recipeManager, focusFactory, ingredientManager);
 				return;
 			}
 			if (isLegacyJsonFormat(elements)) {
@@ -147,10 +149,14 @@ public class BookmarkJsonConfig implements IBookmarkConfig {
 					bookmarkList,
 					recipeTransferService
 				);
-				save(path, ingredientManager);
+				if (save(path, ingredientManager)) {
+					migrateFavorites(path, bookmarkList, recipeManager, focusFactory, ingredientManager);
+				}
 				return;
 			}
-			loadJson(elements, path, bookmarkList, recipeManager, focusFactory, ingredientManager);
+			if (loadJson(elements, path, bookmarkList, recipeManager, focusFactory, ingredientManager, recipeTransferService)) {
+				migrateFavorites(path, bookmarkList, recipeManager, focusFactory, ingredientManager);
+			}
 			return;
 		}
 		Optional<Path> iniPath = BookmarkConfig.getPath(jeiConfigurationDir);
@@ -175,24 +181,55 @@ public class BookmarkJsonConfig implements IBookmarkConfig {
 				}
 			}
 		}
+		migrateFavorites(path, bookmarkList, recipeManager, focusFactory, ingredientManager);
 	}
 
-	private static void loadJson(
+	private void migrateFavorites(Path path, BookmarkList bookmarks, IRecipeManager recipes, IFocusFactory focuses, IIngredientManager ingredients) {
+		Path legacy = path.resolveSibling("favorites.json");
+		if (bookmarks.hasMigratedFavorites() || !Files.isRegularFile(legacy)) {
+			return;
+		}
+		try {
+			var data = JsonArrayFileHelper.read(legacy, 1, (element, message) -> { throw new com.google.gson.JsonSyntaxException(message); });
+			var entries = new java.util.ArrayList<mezz.jei.gui.favorites.FavoriteRecipeStore.Entry>();
+			for (JsonElement element : data) {
+				entries.add(FavoriteRecipeJsonSerializer.deserializeEntry(element).orElseThrow());
+			}
+			var resolver = new mezz.jei.gui.recipes.FocusedRecipeLayoutResolver(recipes);
+			if (!bookmarks.importFavorites(entries, recipe -> resolver.resolve(recipe, focuses.getEmptyFocusGroup()), () -> save(path, ingredients))) {
+				LOGGER.warn("Could not import all favorite recipes from {}", legacy);
+				return;
+			}
+			try {
+				Files.move(legacy, legacy.resolveSibling("favorites.migrated.json"));
+			} catch (IOException e) {
+				LOGGER.warn("Favorite recipes were saved, but the legacy file could not be archived: {}", legacy, e);
+			}
+		} catch (RuntimeException | IOException e) {
+			LOGGER.error("Failed to migrate favorite recipes from {}", legacy, e);
+		}
+
+	}
+
+	private static boolean loadJson(
 		List<JsonElement> elements,
 		Path path,
 		BookmarkList bookmarkList,
 		IRecipeManager recipeManager,
 		IFocusFactory focusFactory,
-		IIngredientManager ingredientManager
+		IIngredientManager ingredientManager,
+		mezz.jei.common.transfer.RecipeTransferService recipeTransferService
 	) {
 		RecipeBookmarkSerializer recipeBookmarkSerializer = new RecipeBookmarkSerializer(
 			recipeManager,
 			focusFactory,
 			new TypedIngredientSerializer(ingredientManager),
-			ingredientManager
+			ingredientManager,
+			recipeTransferService
 		);
-		BookmarkJsonSerializer.deserialize(elements, bookmarkList, recipeBookmarkSerializer, ingredientManager);
+		boolean complete = BookmarkJsonSerializer.deserialize(elements, bookmarkList, recipeBookmarkSerializer, ingredientManager);
 		LOGGER.debug("Loaded bookmarks config from file: {}", path);
+		return complete;
 	}
 
 	/**

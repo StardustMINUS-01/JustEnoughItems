@@ -114,6 +114,7 @@ public class InternalRecipeManagerPluginTest {
 		manager.addRecipes(alpha, List.of("alpha recipe"));
 		manager.addRecipes(beta, List.of("beta recipe"));
 		manager.addRecipes(gamma, List.of("gamma recipe"));
+		var dynamicName = new java.util.concurrent.atomic.AtomicReference<>("dynamic recipe");
 		manager.addPlugins(List.of(new IRecipeManagerPlugin() {
 			@Override
 			public <V> List<RecipeType<?>> getRecipeTypes(IFocus<V> focus) {
@@ -135,11 +136,20 @@ public class InternalRecipeManagerPluginTest {
 			public <T> List<T> getRecipes(IRecipeCategory<T> category) {
 				RecipeType<T> type = category.getRecipeType();
 				if (type.equals(dynamic)) {
-					return List.of(type.getRecipeClass().cast("dynamic recipe"));
+					return List.of(type.getRecipeClass().cast(dynamicName.get()));
 				}
 				return List.of();
 			}
 		}));
+		var publicManager = new mezz.jei.library.recipes.RecipeManager(manager, ingredientManager, List.of());
+		assertEquals(List.of("alpha recipe"), publicManager.getVisibleRecipes(alphaCategory));
+		assertEquals(List.of("dynamic recipe"), publicManager.getVisibleRecipes(dynamicCategory));
+		dynamicName.set("changed recipe");
+		assertEquals(List.of("changed recipe"), publicManager.getVisibleRecipes(dynamicCategory));
+		manager.hideRecipes(alpha, List.of("alpha recipe"));
+		assertTrue(publicManager.getVisibleRecipes(alphaCategory).isEmpty());
+		manager.unhideRecipes(alpha, List.of("alpha recipe"));
+		assertEquals(List.of("alpha recipe"), publicManager.getVisibleRecipes(alphaCategory));
 		ITypedIngredient<TestIngredient> ingredient = typedIngredient(ingredientManager, INPUT);
 		List<IFocus<?>> recipes = List.of(new Focus<>(RecipeIngredientRole.OUTPUT, ingredient));
 		List<IFocus<?>> uses = List.of(
@@ -492,6 +502,134 @@ public class InternalRecipeManagerPluginTest {
 			roleMaps
 		);
 		return new PluginFixture(ingredientManager, roleMaps, recipeCategory, plugin);
+	}
+
+	@Test
+	public void recipeMaterialsReuseRegistrationAndRespectInvalidation() throws Exception {
+		IIngredientManager ingredients = createIngredientManager();
+		var calls = new java.util.concurrent.atomic.AtomicInteger();
+		var handled = new java.util.concurrent.atomic.AtomicBoolean(true);
+		var entered = new java.util.concurrent.CountDownLatch(1);
+		var release = new java.util.concurrent.CountDownLatch(1);
+		var partialFailure = new java.util.concurrent.atomic.AtomicBoolean(true);
+		var candidates = new java.util.concurrent.atomic.AtomicReference<>(List.of(INPUT, CATALYST, INPUT));
+		TestRecipeCategory category = new TestRecipeCategory() {
+			@Override
+			public void setRecipe(IRecipeLayoutBuilder builder, String recipe, IFocusGroup focuses) {
+				calls.incrementAndGet();
+				if (recipe.equals("blocked")) {
+					entered.countDown();
+					try {
+						org.junit.jupiter.api.Assertions.assertTrue(release.await(5, java.util.concurrent.TimeUnit.SECONDS));
+					} catch (InterruptedException e) {
+						Thread.currentThread().interrupt();
+						throw new AssertionError(e);
+					}
+				}
+				builder.addSlot(RecipeIngredientRole.INPUT).addIngredients(INGREDIENT_TYPE, candidates.get());
+				if (recipe.equals("partial") && partialFailure.getAndSet(false))
+					throw new IllegalStateException("fixture extraction stopped");
+				builder.addSlot(RecipeIngredientRole.OUTPUT).addIngredient(INGREDIENT_TYPE, CATALYST);
+				builder.addInvisibleIngredients(RecipeIngredientRole.CATALYST).addIngredient(INGREDIENT_TYPE, INPUT);
+				builder.addSlot(RecipeIngredientRole.RENDER_ONLY).addIngredient(INGREDIENT_TYPE, CATALYST);
+			}
+
+			@Override
+			public boolean isHandled(String recipe) {
+				return handled.get();
+			}
+
+			@Override
+			public ResourceLocation getRegistryName(String recipe) {
+				return recipe.equals("partial") ? null : new ResourceLocation("test:shared_recipe_id");
+			}
+		};
+		var visibility = (mezz.jei.api.runtime.IIngredientVisibility) java.lang.reflect.Proxy.newProxyInstance(
+			getClass().getClassLoader(), new Class<?>[]{mezz.jei.api.runtime.IIngredientVisibility.class},
+			(instance, method, arguments) -> method.getReturnType() == boolean.class ? true : null);
+		var disabledWatcher = ConfigFileWatcherSettings.clientDefaults().withEnabled(false);
+		var configManager = new ConfigManager("Recipe material cache test", disabledWatcher, disabledWatcher);
+		var internal = new mezz.jei.library.recipes.RecipeManagerInternal(List.of(category), com.google.common.collect.ImmutableListMultimap.of(),
+			ingredients, new RecipeCategorySortingConfig(configManager.createInMemorySortingConfig(Comparator.<String>naturalOrder(), true)), visibility);
+		var manager = new mezz.jei.library.recipes.RecipeManager(internal, ingredients, List.of());
+		String first = new String("same");
+		String second = new String("same");
+		internal.addRecipes(RECIPE_TYPE, List.of(first, second));
+		assertEquals(2, calls.get());
+		IIngredientSupplier inputs = manager.getRecipeIngredients(category, first, Set.of(RecipeIngredientRole.INPUT));
+		assertEquals(3, inputs.getIngredients(RecipeIngredientRole.INPUT).size());
+		assertTrue(inputs.getIngredients(RecipeIngredientRole.OUTPUT).isEmpty());
+		assertTrue(inputs.getIngredients(RecipeIngredientRole.RENDER_ONLY).isEmpty());
+		assertEquals(2, calls.get(), "registered lookup roles must reuse the registration extraction");
+		candidates.set(unreadableIngredients());
+		IIngredientSupplier materials = manager.getRecipeIngredients(category, first);
+		org.junit.jupiter.api.Assertions.assertSame(materials, manager.getRecipeIngredients(category, first));
+		assertNotSame(materials, manager.getRecipeIngredients(category, second));
+		assertEquals(4, calls.get(), "all-role queries lazily fill the render-only role omitted during registration");
+		assertEquals(List.of(CATALYST), materials.getIngredients(RecipeIngredientRole.RENDER_ONLY).stream().map(ITypedIngredient::getIngredient).toList());
+		IIngredientSupplier outputs = manager.getRecipeIngredients(category, first, Set.of(RecipeIngredientRole.OUTPUT));
+		assertTrue(outputs.getIngredients(RecipeIngredientRole.INPUT).isEmpty());
+		assertEquals(List.of(CATALYST), outputs.getIngredients(RecipeIngredientRole.OUTPUT).stream().map(ITypedIngredient::getIngredient).toList());
+		assertEquals(4, calls.get(), "subset queries reuse the complete cache without exposing other roles");
+		assertEquals(List.of(INPUT, CATALYST, INPUT), materials.getIngredients(RecipeIngredientRole.INPUT).stream().map(ITypedIngredient::getIngredient).toList());
+		assertEquals(List.of(INPUT), materials.getIngredients(RecipeIngredientRole.CATALYST).stream().map(ITypedIngredient::getIngredient).toList());
+		org.junit.jupiter.api.Assertions.assertThrows(UnsupportedOperationException.class, () -> materials.getIngredients(RecipeIngredientRole.INPUT).clear());
+
+		candidates.set(List.of(CATALYST));
+		internal.hideRecipes(RECIPE_TYPE, List.of(first));
+		internal.unhideRecipes(RECIPE_TYPE, List.of(first));
+		assertEquals(1, manager.getRecipeIngredients(category, first).getIngredients(RecipeIngredientRole.INPUT).size());
+		assertEquals(5, calls.get());
+		assertEquals(3, manager.getRecipeIngredients(category, second).getIngredients(RecipeIngredientRole.INPUT).size());
+		manager.invalidateRecipeMaterials();
+		assertEquals(1, manager.getRecipeIngredients(category, second).getIngredients(RecipeIngredientRole.INPUT).size());
+		assertEquals(6, calls.get());
+
+		String dynamic = "dynamic";
+		handled.set(false);
+		org.junit.jupiter.api.Assertions.assertTrue(manager.getRecipeIngredients(category, dynamic).getIngredients(RecipeIngredientRole.OUTPUT).isEmpty());
+		handled.set(true);
+		assertEquals(1, manager.getRecipeIngredients(category, dynamic).getIngredients(RecipeIngredientRole.OUTPUT).size());
+		manager.getRecipeIngredients(category, dynamic);
+		assertEquals(7, calls.get(), "unhandled recipes must not become permanent empty cached results");
+		TestRecipeCategory otherCategory = new TestRecipeCategory();
+		org.junit.jupiter.api.Assertions.assertTrue(manager.getRecipeIngredients(otherCategory, dynamic).getIngredients(RecipeIngredientRole.INPUT).isEmpty());
+
+		candidates.set(java.util.Collections.nCopies(65_536, INPUT));
+		assertEquals(65_536, manager.getRecipeIngredients(category, "oversized").getIngredients(RecipeIngredientRole.INPUT).size());
+		manager.getRecipeIngredients(category, "oversized");
+		assertEquals(9, calls.get(), "oversized dynamic recipes must not remain in the bounded cache");
+		candidates.set(List.of(INPUT));
+		manager.onRuntimeStopped();
+		manager.getRecipeIngredients(category, dynamic);
+		assertEquals(10, calls.get());
+		var worker = java.util.concurrent.Executors.newSingleThreadExecutor();
+		try {
+			var result = worker.submit(() -> manager.getRecipeIngredients(category, "blocked"));
+			try {
+				org.junit.jupiter.api.Assertions.assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+				manager.invalidateRecipeMaterials();
+			} finally {
+				release.countDown();
+			}
+			result.get(5, java.util.concurrent.TimeUnit.SECONDS);
+			manager.getRecipeIngredients(category, "blocked");
+			assertEquals(12, calls.get(), "an extraction racing with invalidation must not refill the cleared cache");
+		} finally {
+			worker.shutdownNow();
+		}
+		String partial = "partial";
+		internal.addRecipes(RECIPE_TYPE, List.of(partial));
+		org.junit.jupiter.api.Assertions.assertNull(manager.getRegisteredRecipeMaterials(category, partial));
+		assertEquals(1, manager.getRecipeIngredients(category, partial).getIngredients(RecipeIngredientRole.OUTPUT).size());
+		assertEquals(14, calls.get(), "an incomplete registered layout must be retried through the dynamic path");
+		org.junit.jupiter.api.Assertions.assertNotNull(manager.getCachedDynamicMaterials(category, partial, Set.of(RecipeIngredientRole.OUTPUT)));
+		long revision = manager.getRecipeMaterialRevision();
+		internal.hideRecipeCategory(RECIPE_TYPE);
+		assertTrue(manager.getRecipeMaterialRevision() > revision);
+		revision = manager.getRecipeMaterialRevision();
+		internal.unhideRecipeCategory(RECIPE_TYPE);
+		assertTrue(manager.getRecipeMaterialRevision() > revision);
 	}
 
 	private static EnumMap<RecipeIngredientRole, RecipeMap> createRoleMaps(IIngredientManager ingredientManager) {

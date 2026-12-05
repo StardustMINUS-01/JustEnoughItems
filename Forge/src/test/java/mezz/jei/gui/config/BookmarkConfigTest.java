@@ -106,18 +106,9 @@ public class BookmarkConfigTest {
 		var target = new mezz.jei.gui.bookmarks.BookmarkIngredientKey(VanillaTypes.ITEM_STACK.getUid(), "test:unindexed_variant", stack.save(new CompoundTag()).toString(), typed);
 		var favorite = new mezz.jei.gui.input.FocusedRecipe(new net.minecraft.resources.ResourceLocation("test", "type"), new net.minecraft.resources.ResourceLocation("test", "recipe"));
 		favoriteStore.setFavorite(target, favorite, java.util.Map.of());
-		var panel = new mezz.jei.gui.favorites.FavoriteRecipePanelState();
-		var grid = new mezz.jei.gui.favorites.FavoriteRecipeGridSource(favoriteStore, panel, ingredientManager, null, null,
-			(recipe, ingredient, choices) -> new mezz.jei.gui.favorites.FavoriteRecipeGridSource.ResolvedRecipeIngredients(ingredient, List.of()));
-		Assertions.assertSame(typed, grid.getElements().get(0).getTypedIngredient());
-		panel.cycleDisplayMode();
-		Assertions.assertSame(typed, grid.getElements(4).get(0).getTypedIngredient());
+		Assertions.assertSame(typed, favoriteStore.entries().get(0).target().resolveIngredient(ingredientManager).orElseThrow());
 		var loadedFavorite = FavoriteRecipeJsonSerializer.deserializeEntry(FavoriteRecipeJsonSerializer.serializeEntry(favoriteStore.entries().get(0))).orElseThrow();
-		favoriteStore.setFavorites(List.of(loadedFavorite));
-		var loadedGrid = new mezz.jei.gui.favorites.FavoriteRecipeGridSource(favoriteStore, panel, ingredientManager, null, null,
-			(recipe, ingredient, choices) -> new mezz.jei.gui.favorites.FavoriteRecipeGridSource.ResolvedRecipeIngredients(ingredient, List.of()));
-		Assertions.assertTrue(ItemStack.matches(stack, loadedGrid.getElements().get(0).getTypedIngredient().getItemStack().orElseThrow()));
-		Assertions.assertTrue(ItemStack.matches(stack, loadedGrid.getElements(4).get(0).getTypedIngredient().getItemStack().orElseThrow()));
+		Assertions.assertTrue(ItemStack.matches(stack, loadedFavorite.target().resolveIngredient(ingredientManager).orElseThrow().getItemStack().orElseThrow()));
 		stack.setCount(192);
 		typed = ingredientManager.createTypedIngredient(VanillaTypes.ITEM_STACK, stack, false).orElseThrow();
 		var shared = mezz.jei.common.chat.SharedChatIngredient.from(typed).orElseThrow();

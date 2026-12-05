@@ -1,5 +1,5 @@
-import mezz.jei.gradle.externalSourceSetClasspath
 import mezz.jei.gradle.gradleProperty
+import mezz.jei.gradle.WriteClientOptions
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.gradle.api.tasks.testing.logging.TestLogEvent
 import org.slf4j.event.Level
@@ -20,10 +20,6 @@ repositories {
 	}
 }
 
-repositories {
-    google { content { includeModule("com.android.tools", "r8") } }
-}
-
 // gradle.properties
 val curseHomepageUrl = gradleProperty("curseHomepageUrl")
 val curseProjectId = gradleProperty("curseProjectId")
@@ -41,10 +37,7 @@ val mezzConfigCurseForgeProjectSlug = gradleProperty("mezzConfigCurseForgeProjec
 val mezzConfigModrinthProjectId = gradleProperty("mezzConfigModrinthProjectId")
 val mezzConfigGuiCurseForgeProjectSlug = gradleProperty("mezzConfigGuiCurseForgeProjectSlug")
 val mezzConfigGuiModrinthProjectId = gradleProperty("mezzConfigGuiModrinthProjectId")
-val luceneVersion = gradleProperty("luceneVersion")
 val deduplicatingRunnerVersion = gradleProperty("deduplicatingRunnerVersion")
-val mezzConfigVersion = gradleProperty("mezzConfigVersion")
-val mezzConfigVersionRange = gradleProperty("mezzConfigVersionRange")
 val mezzConfigApiDependency: String by rootProject.extra
 val mezzConfigForgeDependency: String by rootProject.extra
 val mezzConfigGuiApiDependency: String by rootProject.extra
@@ -67,6 +60,12 @@ val gameTestSourceSet = sourceSets.create("gameTest") {
 	runtimeClasspath += sourceSets.main.get().output
 }
 
+val clientGameTestSourceSet = sourceSets.create("clientGameTest") {
+	java.srcDir(project(":Common").layout.projectDirectory.dir("src/clientTestFixtures/java"))
+	compileClasspath += sourceSets.main.get().output + sourceSets.main.get().compileClasspath
+	runtimeClasspath += sourceSets.main.get().runtimeClasspath
+}
+
 sourceSets {
 	named("test") {
 		resources {
@@ -77,6 +76,10 @@ sourceSets {
 }
 
 configurations.named(gameTestSourceSet.implementationConfigurationName) {
+	extendsFrom(configurations.implementation.get())
+}
+
+configurations.named(clientGameTestSourceSet.implementationConfigurationName) {
 	extendsFrom(configurations.implementation.get())
 }
 
@@ -138,22 +141,13 @@ repositories {
 dependencies {
 	compileOnly(mezzConfigApiDependency)
 	modRuntimeOnly(mezzConfigForgeDependency)
-	jarJar(mezzConfigForgeDependency) {
-		isTransitive = false
-		version {
-			strictly(mezzConfigVersionRange)
-			prefer(mezzConfigVersion)
-		}
-	}
 	compileOnly(mezzConfigGuiApiDependency)
 	modRuntimeOnly(mezzConfigGuiForgeDependency)
 	dependencyProjects.forEach {
 		compileOnly(it)
 		testImplementation(it)
 		add(gameTestSourceSet.implementationConfigurationName, it)
-	}
-	modShadeImplementation("org.apache.lucene:lucene-core:${luceneVersion}") {
-		isTransitive = false
+		add(clientGameTestSourceSet.implementationConfigurationName, it)
 	}
 	modShadeImplementation("net.mezzdev:deduplicating-runner:${deduplicatingRunnerVersion}") {
 		isTransitive = false
@@ -190,7 +184,7 @@ legacyForge {
 
 	enable {
 		setForgeVersion(forgeArtifactVersion)
-		setEnabledSourceSets(setOf(sourceSets.main.get(), sourceSets.test.get(), gameTestSourceSet))
+		setEnabledSourceSets(setOf(sourceSets.main.get(), sourceSets.test.get(), gameTestSourceSet, clientGameTestSourceSet))
 		// The default CI binary path keeps invalid Forge jar signatures that break unit tests.
 		setDisableRecompilation(false)
 	}
@@ -206,9 +200,25 @@ legacyForge {
 		create("${modId}debug") {
 			sourceSet(debugProject.sourceSets.main.get())
 		}
+		create("jei_client_tests") {
+			sourceSet(clientGameTestSourceSet)
+		}
 	}
 
 	runs {
+		configureEach {
+			loadedMods.set(setOf(legacyForge.mods.getByName(modId), legacyForge.mods.getByName("${modId}debug")))
+		}
+		create("clientGameTest") {
+			client()
+			sourceSet = clientGameTestSourceSet
+			loadedMods.set(setOf(legacyForge.mods.getByName(modId), legacyForge.mods.getByName("jei_client_tests")))
+			gameDirectory = file("run/clientGameTest")
+			logLevel = Level.INFO
+			systemProperty("jei.forge.clientTest", providers.gradleProperty("jeiForgeClientTestSuite").orElse("all").get())
+			systemProperty("jei.test.serverLaunch", layout.buildDirectory.file("clientGameTest/server-launch.properties").get().asFile.absolutePath)
+			programArguments.addAll("--username", "JeiClientTest", "--width", "1280", "--height", "720")
+		}
 		create("clientDev") {
 			client()
 			systemProperty("forge.logging.console.level", "debug")
@@ -254,8 +264,35 @@ tasks.named("runGameTestServer") {
 	dependsOn(copyGameTestStructures)
 }
 
+val writeClientGameTestOptions = tasks.register<WriteClientOptions>("writeClientGameTestOptions") {
+	templateFile.set(layout.projectDirectory.file("src/clientGameTest/templates/options.txt"))
+	optionsFile.set(layout.projectDirectory.file("run/clientGameTest/options.txt"))
+}
+
+val serverRun = tasks.named<JavaExec>("runServer")
+val writeClientTestServerLaunch = tasks.register<WriteProperties>("writeClientTestServerLaunch") {
+	destinationFile.set(layout.buildDirectory.file("clientGameTest/server-launch.properties"))
+	dependsOn(serverRun.map { it.taskDependencies.getDependencies(it) })
+	property("java", serverRun.flatMap { it.javaLauncher }.map { it.executablePath.asFile.absolutePath })
+	property("modClasses", legacyForge.runs.getByName("server").environment.map { it["MOD_CLASSES"].orEmpty() })
+	val serverClasspath = sourceSets.main.get().runtimeClasspath
+	property("arguments", serverRun.map { run ->
+		(run.allJvmArgs + listOf("-cp", serverClasspath.asPath, run.mainClass.get()) + run.args.orEmpty())
+			.joinToString("\n")
+	})
+}
+
+val cleanClientGameTestResults = tasks.register<Delete>("cleanClientGameTestResults") {
+	delete(layout.buildDirectory.dir("test-results/forge-client-startup"))
+}
+
+tasks.named("runClientGameTest") {
+	dependsOn(writeClientGameTestOptions, writeClientTestServerLaunch, cleanClientGameTestResults)
+}
+
 tasks.check {
 	dependsOn("runGameTestServer")
+	dependsOn(tasks.named(clientGameTestSourceSet.compileJavaTaskName))
 }
 
 tasks.jar {
@@ -278,27 +315,10 @@ val sourcesJarTask = tasks.named<Jar>("sourcesJar") {
 
 val reobfJarTask = tasks.named<AbstractArchiveTask>("reobfJar")
 
-// Shared API annotations are compile-only and absent from the loader runtime classpath.
-val r8Libraries = configurations.create("r8Libraries") {
-    isCanBeConsumed = false
-    isCanBeResolved = true
-}
-dependencies {
-    add(r8Libraries.name, "com.google.code.findbugs:jsr305:3.0.2")
-}
-
-val r8LibraryClasspath = externalSourceSetClasspath(listOf(sourceSets.main.get()))
-    .minus(files(dependencyProjects.map { it.sourceSets.main.get().output }))
-
 // Dependency module descriptors describe their original jars, not the shaded mod.
 modShade.exclude("module-info.class")
 modShade.exclude("META-INF/versions/**/module-info.class")
 val shadedJar = modShade.shadeJar()
-shadedJar.configure {
-    shrink.set(true)
-    shrinkLibraryClasspath.setFrom(r8LibraryClasspath.minus(project.files(configurations)), r8Libraries)
-    shrinkRuleFiles.from(rootProject.layout.projectDirectory.file("config/lucene-r8.pro"))
-}
 apply(from = "../gradle/verify-jar-bytecode.gradle")
 val shadedSourcesJar = modShade.shadeSourcesJar()
 
@@ -385,6 +405,7 @@ publishing {
 			artifact(shadedSourcesJar)
 
 			val dependencyInfos = listOf(
+				dependencyInfo(mezzConfigForgeDependency) + ("scope" to "runtime"),
 				dependencyInfo(mezzConfigGuiForgeDependency) + ("optional" to "true")
 			) + dependencyProjects.map {
 				mapOf(

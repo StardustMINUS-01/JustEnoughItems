@@ -17,7 +17,7 @@ import mezz.jei.common.util.JeiClientSoundUtil;
 import mezz.jei.common.util.ImmutableRect2i;
 import mezz.jei.gui.bookmarks.BookmarkIngredientKey;
 import mezz.jei.gui.bookmarks.BookmarkItemMetadataFactory;
-import mezz.jei.gui.config.FavoriteRecipeConfig;
+import mezz.jei.gui.bookmarks.BookmarkList;
 import mezz.jei.gui.elements.IconButton;
 import mezz.jei.gui.favorites.FavoriteRecipeStore;
 import mezz.jei.gui.favorites.FavoriteRecipeInputs;
@@ -47,9 +47,8 @@ public class RecipeFavoriteButton implements IIconButtonController {
 	private final IRecipeLayoutDrawable<?> recipeLayout;
 	private final IDrawable icon;
 	private final IconButton button;
+	private final BookmarkList bookmarks;
 	private final FavoriteRecipeStore favoriteRecipes;
-	private final FavoriteRecipeConfig favoriteRecipeConfig;
-	private final Runnable showFavoritePanel;
 	private final Runnable showBookmarkPanel;
 	private final FavoriteTreeBookmarkWriter favoriteTreeBookmarkWriter;
 	private final InputSlotSelectionState inputSlotSelectionState;
@@ -64,19 +63,21 @@ public class RecipeFavoriteButton implements IIconButtonController {
 		IRecipeLayoutDrawable<?> recipeLayout,
 		IIngredientManager ingredientManager,
 		FavoriteTreeBookmarkWriter favoriteTreeBookmarkWriter,
-		FavoriteRecipeStore favoriteRecipes,
-		FavoriteRecipeConfig favoriteRecipeConfig,
+		BookmarkList bookmarks,
+		@Nullable BookmarkIngredientKey selectedOutput,
 		Runnable showBookmarkPanel,
-		Runnable showFavoritePanel,
 		InputSlotSelectionState inputSlotSelectionState
 	) {
 		FocusedRecipe focusedRecipe = getFocusedRecipe(recipeLayout);
-		BookmarkIngredientKey storedTarget = focusedRecipe == null ? null : favoriteRecipes.getManualFavorite(focusedRecipe).orElse(null);
+
 		FavoriteRecipeTargetSelector targetSelector = FavoriteRecipeTargetSelector.create(
 			recipeLayout,
 			ingredient -> BookmarkItemMetadataFactory.createPermutationKey(ingredient, ingredientManager),
-			storedTarget
+			selectedOutput
 		);
+		if (selectedOutput == null && focusedRecipe != null) {
+			targetSelector.selectFirstFavorite(bookmarks.getFavoriteRecipes(), focusedRecipe);
+		}
 
 		Textures textures = Internal.getTextures();
 		IDrawable icon = textures.getRecipeFavorite();
@@ -84,10 +85,8 @@ public class RecipeFavoriteButton implements IIconButtonController {
 		RecipeFavoriteButton button = new RecipeFavoriteButton(
 			recipeLayout,
 			icon,
-			favoriteRecipes,
-			favoriteRecipeConfig,
+			bookmarks,
 			showBookmarkPanel,
-			showFavoritePanel,
 			favoriteTreeBookmarkWriter,
 			inputSlotSelectionState,
 			Internal.getClientConfigs().getClientConfig(),
@@ -101,10 +100,8 @@ public class RecipeFavoriteButton implements IIconButtonController {
 	private RecipeFavoriteButton(
 		IRecipeLayoutDrawable<?> recipeLayout,
 		IDrawable icon,
-		FavoriteRecipeStore favoriteRecipes,
-		FavoriteRecipeConfig favoriteRecipeConfig,
+		BookmarkList bookmarks,
 		Runnable showBookmarkPanel,
-		Runnable showFavoritePanel,
 		FavoriteTreeBookmarkWriter favoriteTreeBookmarkWriter,
 		InputSlotSelectionState inputSlotSelectionState,
 		IClientConfig clientConfig,
@@ -114,10 +111,9 @@ public class RecipeFavoriteButton implements IIconButtonController {
 	) {
 		this.recipeLayout = recipeLayout;
 		this.icon = icon;
-		this.favoriteRecipes = favoriteRecipes;
-		this.favoriteRecipeConfig = favoriteRecipeConfig;
+		this.bookmarks = bookmarks;
+		this.favoriteRecipes = bookmarks.getFavoriteRecipes();
 		this.showBookmarkPanel = showBookmarkPanel;
-		this.showFavoritePanel = showFavoritePanel;
 		this.favoriteTreeBookmarkWriter = favoriteTreeBookmarkWriter;
 		this.inputSlotSelectionState = inputSlotSelectionState;
 		this.clientConfig = clientConfig;
@@ -142,11 +138,7 @@ public class RecipeFavoriteButton implements IIconButtonController {
 	}
 
 	public void tick() {
-		BookmarkIngredientKey storedTarget = getStoredTarget();
-		if (!selectingTarget) {
-			targetSelector.selectStoredOrDefault(storedTarget);
-		}
-		favorite = targetSelector.isSelectedTarget(storedTarget);
+		favorite = targetSelector.selectedKey().flatMap(favoriteRecipes::getManualEntry).filter(entry -> entry.recipe().equals(focusedRecipe)).isPresent();
 		button.tick();
 	}
 
@@ -176,9 +168,7 @@ public class RecipeFavoriteButton implements IIconButtonController {
 
 	public void draw(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTicks) {
 		selectingTarget = isMouseOver(mouseX, mouseY);
-		if (!selectingTarget) {
-			targetSelector.selectStoredOrDefault(getStoredTarget());
-		}
+
 		tick();
 		drawSelectedResultOverlay(guiGraphics);
 		button.draw(guiGraphics, mouseX, mouseY, partialTicks);
@@ -220,32 +210,17 @@ public class RecipeFavoriteButton implements IIconButtonController {
 		button.drawTooltips(guiGraphics, mouseX, mouseY);
 	}
 
-	public static boolean toggleFavorite(
-		FavoriteRecipeStore favoriteRecipes,
-		FocusedRecipe focusedRecipe,
-		BookmarkIngredientKey selectedTarget,
-		Map<Integer, FavoriteRecipeStore.FavoriteSlotInput> inputs
-	) {
-		Optional<BookmarkIngredientKey> storedTarget = favoriteRecipes.getManualFavorite(focusedRecipe);
-		if (storedTarget.filter(selectedTarget::equals).isPresent()) {
-			favoriteRecipes.removeFavorite(focusedRecipe);
-			return false;
-		}
-		favoriteRecipes.setFavorite(selectedTarget, focusedRecipe, inputs);
-		return true;
-	}
-
 	private void toggleFavorite(BookmarkIngredientKey selectedTarget) {
 		Map<Integer, FavoriteRecipeStore.FavoriteSlotInput> inputs = FavoriteRecipeInputs.capture(
 			recipeLayout,
 			inputSlotSelectionState,
 			ingredientManager
 		);
-		boolean added = RecipeFavoriteButton.toggleFavorite(favoriteRecipes, focusedRecipe, selectedTarget, inputs);
-		if (added) {
-			showFavoritePanel.run();
+		if (favoriteRecipes.getManualEntry(selectedTarget).filter(entry -> entry.recipe().equals(focusedRecipe)).isPresent()) {
+			bookmarks.removeFavorite(selectedTarget);
+		} else {
+			bookmarks.upsertFavorite(recipeLayout, selectedTarget, inputs);
 		}
-		favoriteRecipeConfig.saveFavorites(favoriteRecipes);
 		tick();
 	}
 
@@ -269,13 +244,6 @@ public class RecipeFavoriteButton implements IIconButtonController {
 	public enum FavoriteOutputSlotAction {
 		TOGGLE_FAVORITE,
 		SAVE_FAVORITE_TREE
-	}
-
-	private @Nullable BookmarkIngredientKey getStoredTarget() {
-		if (focusedRecipe == null) {
-			return null;
-		}
-		return favoriteRecipes.getManualFavorite(focusedRecipe).orElse(null);
 	}
 
 	@SuppressWarnings("removal")
@@ -308,15 +276,6 @@ public class RecipeFavoriteButton implements IIconButtonController {
 		}
 		ResourceLocation recipeTypeUid = recipeLayout.getRecipeCategory().getRecipeType().getUid();
 		return new FocusedRecipe(recipeTypeUid, recipeUid);
-	}
-
-	private static Rect2i offset(Rect2i area, Rect2i offset) {
-		return new Rect2i(
-			area.getX() + offset.getX(),
-			area.getY() + offset.getY(),
-			area.getWidth(),
-			area.getHeight()
-		);
 	}
 
 	private class FavoriteOutputSlotInputHandler implements IInputTarget {

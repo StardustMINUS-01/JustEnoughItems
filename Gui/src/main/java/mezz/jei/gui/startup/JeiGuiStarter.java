@@ -44,7 +44,6 @@ import mezz.jei.gui.config.CollapsibleConfig;
 import mezz.jei.gui.config.ConfigRulesReloadController;
 import mezz.jei.gui.config.CollapsibleStateStore;
 import mezz.jei.gui.config.ConfigFileImporter;
-import mezz.jei.gui.config.FavoriteRecipeConfig;
 import mezz.jei.gui.bookmarks.BookmarkManager;
 import mezz.jei.gui.input.handlers.WorldInputHandler;
 import mezz.jei.gui.config.IBookmarkConfig;
@@ -234,24 +233,17 @@ public class JeiGuiStarter {
 		);
 		registration.setIngredientListOverlay(ingredientListOverlay);
 
-		// 1.20.1 has no GuiConfigData.favoriteRecipeConfig(), so a FavoriteRecipeConfig is created here
-		// from the same config directory that GuiConfigData uses (1.21.1 uses configData.favoriteRecipeConfig())
 		Path configDir = Services.PLATFORM.getConfigHelper().createJeiConfigDir();
-		FavoriteRecipeConfig favoriteRecipeConfig = new FavoriteRecipeConfig(configDir);
-		FavoriteRecipeStore favoriteRecipes = favoriteRecipeConfig.loadFavorites();
-		favoriteRecipes.addSourceListChangedListener(() -> favoriteRecipeConfig.saveFavorites(favoriteRecipes));
 		BookmarkList bookmarkList = new BookmarkList(recipeManager, focusFactory, ingredientManager, registryAccess, bookmarkConfig, clientConfig, guiHelper);
+		FavoriteRecipeStore favoriteRecipes = bookmarkList.getFavoriteRecipes();
 		bookmarkConfig.loadBookmarks(recipeManager, focusFactory, guiHelper, ingredientManager, registryAccess, bookmarkList, recipeTransferService);
 		IBookmarkManager bookmarkManager = new BookmarkManager(bookmarkList, recipeManager, focusFactory, ingredientManager, recipeTransferService);
 		registration.setBookmarkManager(bookmarkManager);
 
 		BookmarkOverlay bookmarkOverlay = OverlayHelper.createBookmarkOverlay(
 			ingredientManager,
-			recipeManager,
-			focusFactory,
 			screenHelper,
 			bookmarkList,
-			favoriteRecipes,
 			recipeTransferService,
 			lookupHistory,
 			keyMappings,
@@ -260,9 +252,9 @@ public class JeiGuiStarter {
 			clientConfig,
 			toggleState,
 			serverConnection,
-			scrollStep,
 			textures,
-			colorHelper
+			colorHelper,
+			scrollStep
 		);
 		registration.setBookmarkOverlay(bookmarkOverlay);
 		bookmarkOverlay.setQuantityAreaSupplier(ingredientListOverlay::getQuantityArea);
@@ -350,15 +342,14 @@ public class JeiGuiStarter {
 			guiHelper,
 			focusUtil,
 			ingredientListOverlay,
-			favoriteRecipes,
-			favoriteRecipeConfig,
 			favoriteTreeBookmarkWriter,
 			bookmarkOverlay::showBookmarkPanel,
-			bookmarkOverlay::showFavoritePanel,
 			recipePreferenceRulesRef::get,
 			searchStorageBuilderFactory);
 		registration.setRecipesGui(recipesGui);
 		recipesGui.setIngredientSearch(ingredientFilter);
+		jeiClientConfigs.registerRuntimeListenerRemoval(recipesGui::stopRecipeSearch);
+		jeiClientConfigs.registerRuntimeListenerRemoval(mezz.jei.gui.compat.ae2.PatternEncodingFeedback.INSTANCE::clear);
 		InteractiveTooltipController.INSTANCE.install();
 		Internal.registerRuntimeListenerRemoval(InteractiveTooltipController.INSTANCE::stop);
 		JeiInputSetup input = JeiInputSetup.create(
@@ -378,8 +369,7 @@ public class JeiGuiStarter {
 			keyMappings,
 			new JeiInputSetup.ForkInputs(
 				recipeManager, bookmarkAutoCraftingRunner,
-				recipe -> favoriteTreeBookmarkWriter.save(recipe, clientConfig.getFavoriteTreeDepth()),
-				favoriteRecipes::getFavorite,
+				entry -> favoriteTreeBookmarkWriter.save(entry.recipe(), clientConfig.getFavoriteTreeDepth(), java.util.Optional.of(entry.target()), entry.selectedInputs()),
 				snapshot -> mezz.jei.gui.config.BookmarkJsonSerializer.deserializeGroupSnapshot(
 					snapshot, bookmarkList,
 					new mezz.jei.gui.config.file.serializers.RecipeBookmarkSerializer(recipeManager, focusFactory,
@@ -394,6 +384,7 @@ public class JeiGuiStarter {
 			bookmarkAutoCraftingRunner,
 			input.scene()
 		);
+		guiEventHandler.setRecipeWarmupTick(() -> recipesGui.tickRecipeWarmup(jeiClientConfigs.isLowMemorySearchEnabled()));
 		ResourceReloadHandler resourceReloadHandler = new ResourceReloadHandler(
 			ingredientListOverlay,
 			ingredientFilter,
@@ -403,6 +394,7 @@ public class JeiGuiStarter {
 				if (recipeManager instanceof IRecipeMaterialCacheInternal cache) {
 					cache.invalidateRecipeMaterials();
 				}
+				recipesGui.invalidateRecipeSearch();
 			}
 		);
 

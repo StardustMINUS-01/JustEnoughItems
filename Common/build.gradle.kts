@@ -24,7 +24,6 @@ val modJavaVersion = gradleProperty("modJavaVersion")
 val deduplicatingRunnerVersion = gradleProperty("deduplicatingRunnerVersion")
 val mezzConfigApiDependency: String by rootProject.extra
 val mezzConfigForgeDependency: String by rootProject.extra
-val luceneVersion = gradleProperty("luceneVersion")
 
 val baseArchivesName = "${modId}-${minecraftVersion}-common"
 base {
@@ -86,9 +85,6 @@ dependencies {
         isTransitive = false
     }
     implementation(mezzConfigApiDependency)
-    implementation("org.apache.lucene:lucene-core:${luceneVersion}") {
-        isTransitive = false
-    }
     dependencyProjects.forEach {
         implementation(it)
     }

@@ -36,18 +36,19 @@ public class ReobfuscatedJarTest {
 	}
 
 	@Test
-	public void packagedLuceneIndexesAndSearches() throws Exception {
+	public void packagedCompactSearchIndexesAndSearches() throws Exception {
 		try (URLClassLoader loader = new URLClassLoader(packagedClasspath(), ClassLoader.getPlatformClassLoader())) {
-			Class<?> storageType = loader.loadClass("mezz.jei.common.search.LuceneSearchStorage");
+			Class<?> builderType = loader.loadClass("mezz.jei.common.search.compact.CompactSearchStorageBuilder");
 			assertEquals(new File(System.getProperty("jei.test.packagedJar")).toURI().toURL(),
-				storageType.getProtectionDomain().getCodeSource().getLocation());
-			Object storage = storageType.getConstructor().newInstance();
+				builderType.getProtectionDomain().getCodeSource().getLocation());
+			Object builder = builderType.getConstructor().newInstance();
+			Class<?> storageType = loader.loadClass("mezz.jei.api.search.ISearchStorage");
+			Object storage = builderType.getMethod("build").invoke(builder);
 			storageType.getMethod("put", String.class, Object.class).invoke(storage, "cobblestone", "stone");
 			storageType.getMethod("put", String.class, Object.class).invoke(storage, "oak planks", "wood");
 			List<Object> results = new ArrayList<>();
 			Consumer<Collection<Object>> collect = results::addAll;
 
-			// Opening the real index exercises the relocated Lucene codec service providers.
 			storageType.getMethod("getSearchResults", String.class, Consumer.class).invoke(storage, "cobble", collect);
 
 			assertEquals(List.of("stone"), results);

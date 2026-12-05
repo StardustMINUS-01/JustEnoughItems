@@ -12,7 +12,6 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
@@ -42,22 +41,11 @@ public class SophisticatedCraftingGridCraftExecutor implements ICraftingGridCraf
 	@Override
 	public int craft(ServerPlayer player, int containerId, @Nullable ResourceLocation recipeId, List<ItemStack> targetStacks, int multiplier) {
 		AbstractContainerMenu menu = player.containerMenu;
-		if (menu.containerId != containerId || targetStacks.isEmpty()) {
+		var grid = SophisticatedCraftingGridAccess.prepareGrid(player, containerId, recipeId, targetStacks);
+		if (grid.isEmpty()) {
 			return 0;
 		}
-		Optional<SophisticatedCraftingGridAccess> optionalAccess = SophisticatedCraftingGridAccess.find(menu);
-		if (optionalAccess.isEmpty()) {
-			return 0;
-		}
-		SophisticatedCraftingGridAccess access = optionalAccess.get();
-		access.ensureOpen();
-
-		ResourceLocation resolvedRecipeId = recipeId != null ? recipeId : SophisticatedCraftingGridAccess.resolveRecipeId(player, targetStacks);
-		if (resolvedRecipeId == null) {
-			return 0;
-		}
-		access.fillGrid(player, resolvedRecipeId, normalizeTargetStacks(targetStacks));
-		menu.slotsChanged(player.getInventory());
+		var access = grid.get();
 
 		Slot resultSlot = access.getResultSlot();
 		int remaining = multiplier == 0 ? MAX_MULTIPLIER : Math.min(MAX_MULTIPLIER, Math.max(1, multiplier));
@@ -82,14 +70,5 @@ public class SophisticatedCraftingGridCraftExecutor implements ICraftingGridCraf
 			LOGGER.info("[Bug6] COMPAT-SOPHISTICATED-CRAFT containerId={} multiplier={} crafted={}", containerId, multiplier, crafted);
 		}
 		return crafted;
-	}
-
-	private static List<ItemStack> normalizeTargetStacks(List<ItemStack> targetStacks) {
-		ItemStack[] stacks = new ItemStack[SophisticatedCraftingGridAccess.GRID_SIZE];
-		Arrays.fill(stacks, ItemStack.EMPTY);
-		for (int i = 0; i < SophisticatedCraftingGridAccess.GRID_SIZE && i < targetStacks.size(); i++) {
-			stacks[i] = targetStacks.get(i);
-		}
-		return Arrays.asList(stacks);
 	}
 }

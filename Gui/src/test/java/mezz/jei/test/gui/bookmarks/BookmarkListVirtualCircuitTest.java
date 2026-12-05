@@ -414,7 +414,7 @@ public class BookmarkListVirtualCircuitTest {
 		loaded.loadChapters(bookmarks.createChapterEntries());
 		Assertions.assertEquals(chapter, loaded.getActiveChapterId());
 		Assertions.assertEquals(2, loaded.getChapterPage());
-		Assertions.assertEquals("Metals", loaded.getChapters().get(1).title());
+		Assertions.assertEquals("Metals", loaded.getActiveChapter().title());
 		Assertions.assertEquals(2, loaded.getBookmarks().size());
 		Assertions.assertTrue(loaded.getBookmarks().stream().allMatch(bookmark -> loaded.getBookmarkGroupId(bookmark) == movedGroup));
 		loaded.selectChapter(1);
@@ -506,6 +506,63 @@ public class BookmarkListVirtualCircuitTest {
 			),
 			metadata.permutations()
 		);
+	}
+
+	@Test
+	public void protectsBuiltInChaptersBeforeLoadingBookmarks() {
+		var book = new BookmarkList(null, null, INGREDIENT_MANAGER, null, null, null, null);
+		book.removeFavorite(createKey(item(Items.COAL)));
+		int favorites = book.getChapters().get(0).id();
+		int normal = book.getActiveChapterId();
+		Assertions.assertFalse(book.deleteChapter(favorites));
+		Assertions.assertFalse(book.canDeleteChapter(normal));
+		int extra = book.createChapter();
+		Assertions.assertTrue(book.canDeleteChapter(extra));
+		Assertions.assertTrue(book.deleteChapter(extra));
+		Assertions.assertFalse(book.deleteChapter(normal));
+	}
+
+	@Test
+	public void editsIndependentOutputPreferencesAcrossChapters() {
+		var book = new BookmarkList(null, null, INGREDIENT_MANAGER, null, null, null, null);
+		var normal = book.createChapter();
+		book.selectChapter(normal);
+		book.rememberChapterPage(3);
+		var layout = layout(new Object(), List.of(List.of(item(Items.GLASS), item(Items.SAND))),
+			List.of(List.of(item(Items.IRON_INGOT)), List.of(item(Items.GOLD_INGOT))));
+		var iron = createKey(item(Items.IRON_INGOT));
+		var gold = createKey(item(Items.GOLD_INGOT));
+		var glass = createKey(item(Items.GLASS));
+		var sand = createKey(item(Items.SAND));
+		var slot = new mezz.jei.gui.favorites.FavoriteRecipeStore.FavoriteSlotInput(glass, List.of(glass, sand));
+		Assertions.assertTrue(book.upsertFavorite(layout, iron, Map.of(0, slot)));
+		Assertions.assertTrue(book.upsertFavorite(layout, gold, Map.of(0, slot)));
+		Assertions.assertEquals(normal, book.getActiveChapterId());
+		Assertions.assertEquals(3, book.getChapterPage());
+		Assertions.assertTrue(book.getBookmarks().isEmpty());
+		int favorites = book.getChapters().get(0).id();
+		book.selectChapter(favorites);
+		book.renameChapter(favorites, "Preferred");
+		Assertions.assertFalse(book.deleteChapter(favorites));
+		var input = book.getBookmarks().stream().filter(row -> book.getBookmarkMetadata(row).type() == BookmarkItemType.INGREDIENT)
+			.filter(row -> book.getFavoriteBinding(row).orElseThrow().target().equals(iron)).findFirst().orElseThrow();
+		Assertions.assertTrue(book.selectBookmarkPermutation(input, sand, false).isPresent());
+		Assertions.assertEquals(sand, book.getFavoriteRecipes().getManualEntry(iron).orElseThrow().inputs().get(0).selected());
+		Assertions.assertEquals(glass, book.getFavoriteRecipes().getManualEntry(gold).orElseThrow().inputs().get(0).selected());
+		var restored = new BookmarkList(null, null, INGREDIENT_MANAGER, null, null, null, null);
+		restored.loadChapters(book.createChapterEntries());
+		Assertions.assertTrue(restored.isFavoritesChapter());
+		Assertions.assertEquals(book.getFavoriteRecipes().entries(), restored.getFavoriteRecipes().entries());
+		book.removeFavorite(iron);
+		Assertions.assertTrue(book.getFavoriteRecipes().containsManual(gold));
+		Assertions.assertFalse(book.getFavoriteRecipes().containsManual(iron));
+		Assertions.assertTrue(book.addRecipeLayoutProjectionBookmarkGroup(List.of(new RecipeLayoutProjection(layout)), false).isPresent());
+		Assertions.assertEquals(normal, book.getActiveChapterId());
+		Assertions.assertEquals(1, book.getFavoriteRecipes().entries().size());
+	}
+
+	private static BookmarkIngredientKey createKey(ITypedIngredient<?> ingredient) {
+		return BookmarkItemMetadataFactory.createPermutationKey(ingredient, INGREDIENT_MANAGER);
 	}
 
 	private static TestRecipeLayout layout(

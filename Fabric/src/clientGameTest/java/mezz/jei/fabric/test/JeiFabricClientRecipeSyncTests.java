@@ -206,6 +206,16 @@ final class JeiFabricClientRecipeSyncTests {
 				});
 			}
 		},
+		SEARCH_AND_FAVORITES("searchAndFavorites", "Recipe search and favorite chapters") {
+			@Override
+			public void run() {
+				runSingleplayerTestCase(displayName(), () -> {
+					assertSyncedRecipesFromSingleplayer();
+					SearchInputCaptureClientTest.checkLiveRecipeSearch();
+					BookmarkManagerClientGameTest.checkFavoriteMigration();
+				});
+			}
+		},
 		FABRIC_SERVER_WITH_JEI("fabricServerWithJei", "Fabric server with JEI") {
 			@Override
 			public void run() {

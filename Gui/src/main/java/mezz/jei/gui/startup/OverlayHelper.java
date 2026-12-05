@@ -1,8 +1,6 @@
 package mezz.jei.gui.startup;
 
 import mezz.jei.api.helpers.IColorHelper;
-import mezz.jei.api.recipe.IFocusFactory;
-import mezz.jei.api.recipe.IRecipeManager;
 import mezz.jei.api.runtime.IIngredientManager;
 import mezz.jei.api.runtime.IScreenHelper;
 import mezz.jei.common.config.HistoryDisplaySide;
@@ -19,10 +17,6 @@ import mezz.jei.gui.bookmarks.BookmarkList;
 import mezz.jei.gui.collapsible.CollapsibleGridSource;
 import mezz.jei.gui.collapsible.CollapsibleManager;
 import mezz.jei.gui.collapsible.CollapsibleSlotVisualsProvider;
-import mezz.jei.gui.favorites.FavoriteRecipeElement;
-import mezz.jei.gui.favorites.FavoriteRecipeGridSource;
-import mezz.jei.gui.favorites.FavoriteRecipePanelState;
-import mezz.jei.gui.favorites.FavoriteRecipeStore;
 import mezz.jei.gui.filter.IFilterTextSource;
 import mezz.jei.gui.overlay.IngredientListSlotContext;
 import mezz.jei.gui.overlay.bookmarks.BookmarkChainSlotVisuals;
@@ -36,13 +30,16 @@ import mezz.jei.gui.overlay.ingredients.IngredientGridWithNavigation;
 import mezz.jei.gui.overlay.IngredientListOverlay;
 import mezz.jei.gui.overlay.bookmarks.history.LookupHistoryGridConfig;
 import mezz.jei.gui.overlay.bookmarks.BookmarkOverlay;
-import mezz.jei.gui.overlay.bookmarks.FavoriteRecipeSlotVisuals;
+import mezz.jei.gui.overlay.bookmarks.BookmarkChainSlotVisuals;
+import mezz.jei.gui.compat.ae2.PatternEncodingFeedback;
+import java.util.Optional;
+import mezz.jei.gui.overlay.bookmarks.BookmarkSlotDisplayMode;
+import mezz.jei.gui.overlay.bookmarks.BookmarkSlotVisualContext;
 import mezz.jei.gui.overlay.bookmarks.ScrollStep;
 import mezz.jei.gui.overlay.bookmarks.history.LookupHistoryOverlay;
 import net.minecraft.client.gui.screens.Screen;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Optional;
 import mezz.jei.gui.search.ISearchCompletionProvider;
 
 public final class OverlayHelper {
@@ -70,7 +67,8 @@ public final class OverlayHelper {
 			serverConnection,
 			keyMappings,
 			colorHelper,
-			supportsEditMode
+			supportsEditMode,
+			ingredientFilter instanceof BookmarkList
 		);
 
 		return new IngredientGridWithNavigation(
@@ -196,11 +194,8 @@ public final class OverlayHelper {
 
 	public static BookmarkOverlay createBookmarkOverlay(
 		IIngredientManager ingredientManager,
-		IRecipeManager recipeManager,
-		IFocusFactory focusFactory,
 		IScreenHelper screenHelper,
 		BookmarkList bookmarkList,
-		FavoriteRecipeStore favoriteRecipes,
 		RecipeTransferService recipeTransferService,
 		IIngredientGridSource lookupHistory,
 		IInternalKeyMappings keyMappings,
@@ -209,9 +204,31 @@ public final class OverlayHelper {
 		IClientConfig clientConfig,
 		IClientToggleState toggleState,
 		IConnectionToServer serverConnection,
-		ScrollStep scrollStep,
 		Textures textures,
 		IColorHelper colorHelper
+	) {
+		return createBookmarkOverlay(
+			ingredientManager, screenHelper, bookmarkList, recipeTransferService, lookupHistory,
+			keyMappings, bookmarkListConfig, ingredientFilterConfig, clientConfig, toggleState,
+			serverConnection, textures, colorHelper, new ScrollStep()
+		);
+	}
+
+	public static BookmarkOverlay createBookmarkOverlay(
+		IIngredientManager ingredientManager,
+		IScreenHelper screenHelper,
+		BookmarkList bookmarkList,
+		RecipeTransferService recipeTransferService,
+		IIngredientGridSource lookupHistory,
+		IInternalKeyMappings keyMappings,
+		IIngredientGridConfig bookmarkListConfig,
+		IIngredientFilterConfig ingredientFilterConfig,
+		IClientConfig clientConfig,
+		IClientToggleState toggleState,
+		IConnectionToServer serverConnection,
+		Textures textures,
+		IColorHelper colorHelper,
+		ScrollStep scrollStep
 	) {
 		IngredientGridWithNavigation bookmarkListGridNavigation = createIngredientGridWithNavigation(
 			"BookmarkOverlay",
@@ -230,41 +247,16 @@ public final class OverlayHelper {
 		bookmarkListGridNavigation.setSlotVisualsResolver(element -> element.element()
 			.getBookmark()
 			.flatMap(bookmarkList::getDisplayEntry)
-			.flatMap(entry -> BookmarkChainSlotVisuals.create(entry, new BookmarkSlotVisualContext(
-				getBookmarkSlotDisplayMode(),
-				getHoveredBookmarkDisplayEntry(bookmarkList, element),
-				element.rowIndex(),
-				element.hoveredRowIndex(),
-				clientConfig.getBookmarkRecipeMarkerMode()
-			)))
-		);
-
-		FavoriteRecipePanelState favoritePanelState = new FavoriteRecipePanelState();
-		FavoriteRecipeGridSource favoriteRecipeGridSource = new FavoriteRecipeGridSource(
-			favoriteRecipes,
-			favoritePanelState,
-			ingredientManager,
-			recipeManager,
-			focusFactory
-		);
-		IngredientGridWithNavigation favoriteRecipeGridNavigation = createIngredientGridWithNavigation(
-			"FavoriteRecipeOverlay",
-			favoriteRecipeGridSource,
-			ingredientManager,
-			bookmarkListConfig,
-			keyMappings,
-			ingredientFilterConfig,
-			clientConfig,
-			toggleState,
-			serverConnection,
-			colorHelper,
-			screenHelper,
-			false
-		);
-		favoriteRecipeGridNavigation.setSlotVisualsResolver(context -> Optional.of(context.element())
-			.filter(FavoriteRecipeElement.class::isInstance)
-			.map(FavoriteRecipeElement.class::cast)
-			.flatMap(FavoriteRecipeSlotVisuals::create)
+			.flatMap(entry -> {
+				var visuals = BookmarkChainSlotVisuals.create(entry, new BookmarkSlotVisualContext(
+					getBookmarkSlotDisplayMode(),
+					getHoveredBookmarkDisplayEntry(bookmarkList, element),
+					element.rowIndex(),
+					element.hoveredRowIndex(),
+					clientConfig.bookmarkRecipeMarkerMode().get()
+				));
+				return PatternEncodingFeedback.INSTANCE.applyHighlight(entry.metadata(), visuals);
+			})
 		);
 
 		IIngredientGridConfig lookupHistoryGridConfig = new LookupHistoryGridConfig(
@@ -304,9 +296,6 @@ public final class OverlayHelper {
 			bookmarkList,
 			recipeTransferService,
 			bookmarkListGridNavigation,
-			favoriteRecipes,
-			favoritePanelState,
-			favoriteRecipeGridNavigation,
 			lookupHistoryOverlay,
 			backgroundRenderer,
 			toggleState,

@@ -138,6 +138,10 @@ public final class JeiStarter {
 		);
 		stopCallbacks.add(jeiHelpers::onRuntimeStopped);
 
+		var searchConfig = jeiClientConfigs.getNativeSearchConfig();
+		ISearchStorageBuilderFactory searchStorageBuilderFactory = PluginLoader.createSearchStorageFactory(plugins,
+			new mezz.jei.common.search.compact.CompactSearchStorageBuilder.Factory(searchConfig::pinyinFlags), searchConfig.preferNativeSearch());
+
 		RecipeManager recipeManager = PluginLoader.createRecipeManager(
 			plugins,
 			vanillaPlugin,
@@ -156,7 +160,6 @@ public final class JeiStarter {
 		LoggedTimer timer = new LoggedTimer();
 		timer.start("Building runtime");
 		IScreenHelper screenHelper = PluginLoader.createGuiScreenHelper(plugins, jeiHelpers, ingredientManager);
-		ISearchStorageBuilderFactory searchStorageBuilderFactory = PluginLoader.createSearchStorageFactory(plugins);
 
 		RuntimeRegistration runtimeRegistration = new RuntimeRegistration(
 			recipeManager,

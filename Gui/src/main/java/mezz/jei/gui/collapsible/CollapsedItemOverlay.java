@@ -1,5 +1,6 @@
 package mezz.jei.gui.collapsible;
 
+import mezz.jei.api.ingredients.rendering.IIngredientRenderContext;
 import mezz.jei.api.gui.drawable.IDrawable;
 import mezz.jei.api.ingredients.IIngredientRenderer;
 import mezz.jei.api.ingredients.IIngredientType;
@@ -58,7 +59,7 @@ public final class CollapsedItemOverlay implements IDrawable {
 		IIngredientType<Object> type = (IIngredientType<Object>) typedIngredient.getType();
 		guiGraphics.pose().pushPose();
 		guiGraphics.pose().translate(0, 0, z);
-		SafeIngredientUtil.render(guiGraphics, renderer, type, typedIngredient.getIngredient(), x, y);
+		SafeIngredientUtil.render(guiGraphics, renderer, type, typedIngredient.getIngredient(), x, y, IIngredientRenderContext.INGREDIENT);
 		guiGraphics.pose().popPose();
 	}
 }

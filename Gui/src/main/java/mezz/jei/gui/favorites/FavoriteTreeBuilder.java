@@ -57,19 +57,18 @@ public final class FavoriteTreeBuilder {
 
 		Map<Integer, BookmarkIngredientKey> normalizedRootSelectedInputKeys = rootSelectedInputKeys == null ? Map.of() : Map.copyOf(rootSelectedInputKeys);
 		List<FavoriteTreeRecipe> recipes = new ArrayList<>();
-		List<ResolvedRecipe> loop = new ArrayList<>();
-		Set<BookmarkIngredientKey> visitedIngredients = new LinkedHashSet<>();
+		List<PendingRecipe> loop = new ArrayList<>();
 		Set<FocusedRecipe> visitedRecipes = new LinkedHashSet<>();
 
-		loop.add(rootRecipe.get());
+		loop.add(new PendingRecipe(rootRecipe.get(), Map.of()));
 		visitedRecipes.add(root);
 
 		int remainingDepth = depth;
 		while (!loop.isEmpty() && remainingDepth-- >= 0) {
 			boolean canAddChildren = remainingDepth >= 0;
-			List<ResolvedRecipe> localLoop = new ArrayList<>();
-			for (ResolvedRecipe recipe : loop) {
-				resolveTreeRecipe(root, recipe, normalizedRootSelectedInputKeys, visitedIngredients, visitedRecipes, localLoop, canAddChildren, layoutCache)
+			List<PendingRecipe> localLoop = new ArrayList<>();
+			for (PendingRecipe pending : loop) {
+				resolveTreeRecipe(root, pending.recipe(), normalizedRootSelectedInputKeys, pending.inputs(), visitedRecipes, localLoop, canAddChildren, layoutCache)
 					.ifPresent(recipes::add);
 			}
 			loop = localLoop;
@@ -82,15 +81,15 @@ public final class FavoriteTreeBuilder {
 		FocusedRecipe root,
 		ResolvedRecipe recipe,
 		Map<Integer, BookmarkIngredientKey> rootSelectedInputKeys,
-		Set<BookmarkIngredientKey> visitedIngredients,
+		Map<Integer, FavoriteRecipeStore.FavoriteSlotInput> savedInputs,
 		Set<FocusedRecipe> visitedRecipes,
-		List<ResolvedRecipe> localLoop,
+		List<PendingRecipe> localLoop,
 		boolean canAddChildren,
 		RecipeLayoutBuildCache layoutCache
 	) {
 		List<FavoriteTreeInput> inputs = recipe.inputs()
 			.stream()
-			.map(input -> resolveTreeInput(root, recipe, input, rootSelectedInputKeys, layoutCache))
+			.map(input -> resolveTreeInput(root, recipe, savedInputs.get(input.inputSlotIndex()), input, rootSelectedInputKeys, layoutCache))
 			.toList();
 		boolean complete = inputs.stream()
 			.allMatch(input -> input.selectedFavoriteKey().isPresent());
@@ -98,12 +97,16 @@ public final class FavoriteTreeBuilder {
 			return Optional.empty();
 		}
 		for (FavoriteTreeInput input : inputs) {
-			input.selectedFavoriteKey().ifPresent(visitedIngredients::add);
+
 			if (canAddChildren) {
 				input.selectedFavoriteRecipe()
 					.filter(visitedRecipes::add)
 					.flatMap(selectedRecipe -> recipeResolver.resolve(selectedRecipe, layoutCache))
-					.ifPresent(localLoop::add);
+					.ifPresent(child -> {
+						var stored = input.selectedFavoriteKey().flatMap(favoriteRecipes::getManualEntry)
+							.filter(entry -> entry.recipe().equals(child.recipe())).map(FavoriteRecipeStore.Entry::inputs).orElse(Map.of());
+						localLoop.add(new PendingRecipe(child, stored));
+					});
 			}
 		}
 		return Optional.of(new FavoriteTreeRecipe(recipe.recipe(), inputs, recipe.layout()));
@@ -112,6 +115,7 @@ public final class FavoriteTreeBuilder {
 	private FavoriteTreeInput resolveTreeInput(
 		FocusedRecipe root,
 		ResolvedRecipe recipe,
+		@Nullable FavoriteRecipeStore.FavoriteSlotInput storedInput,
 		ResolvedInput input,
 		Map<Integer, BookmarkIngredientKey> rootSelectedInputKeys,
 		RecipeLayoutBuildCache layoutCache
@@ -120,9 +124,6 @@ public final class FavoriteTreeBuilder {
 		List<BookmarkIngredientKey> permutations = input.normalizedPermutationKeys();
 		Optional<BookmarkIngredientKey> selectedKey;
 		Optional<FocusedRecipe> selectedRecipe;
-		FavoriteRecipeStore.FavoriteSlotInput storedInput = recipe.recipe().equals(root) ? null : favoriteRecipes.getManualEntry(recipe.recipe())
-			.flatMap(entry -> Optional.ofNullable(entry.inputs().get(input.inputSlotIndex())))
-			.orElse(null);
 		if (storedInput != null && permutations.contains(storedInput.selected())) {
 			selectedKey = Optional.of(storedInput.selected());
 			selectedRecipe = favoriteRecipes.getFavorite(storedInput.selected(), layoutCache);
@@ -177,6 +178,8 @@ public final class FavoriteTreeBuilder {
 		}
 		return slotRuleResolver.resolveSlot(slotVariants, layoutCache);
 	}
+
+	private record PendingRecipe(ResolvedRecipe recipe, Map<Integer, FavoriteRecipeStore.FavoriteSlotInput> inputs) {}
 
 	@FunctionalInterface
 	public interface RecipeResolver {

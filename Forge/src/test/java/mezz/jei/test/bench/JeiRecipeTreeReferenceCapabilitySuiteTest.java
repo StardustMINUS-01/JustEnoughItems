@@ -48,6 +48,8 @@ public class JeiRecipeTreeReferenceCapabilitySuiteTest {
 			Map.of(0, new FavoriteRecipeStore.FavoriteSlotInput(c, List.of(c, d))));
 		store.setGeneratedFavoriteResolver(key -> Optional.ofNullable(Map.of(a, middle, c, leaf, e, end).get(key)));
 		var builder = new FavoriteTreeBuilder(store, recipe -> Optional.ofNullable(graph.get(recipe)));
+		Assertions.assertEquals(List.of(root), builder.build(root, 3).recipes().stream().map(FavoriteTreeBuilder.FavoriteTreeRecipe::recipe).toList());
+		store.setFavorite(a, middle, Map.of(0, new FavoriteRecipeStore.FavoriteSlotInput(c, List.of(c, d))));
 		Assertions.assertEquals(List.of(root, middle, leaf, end), builder.build(root, 3).recipes().stream().map(FavoriteTreeBuilder.FavoriteTreeRecipe::recipe).toList());
 		Assertions.assertEquals(1, builder.build(root, 0).recipes().size());
 		store.setFavorite(a, manual, Map.of());

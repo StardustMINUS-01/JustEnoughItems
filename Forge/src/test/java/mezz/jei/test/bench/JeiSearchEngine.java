@@ -1,7 +1,7 @@
 package mezz.jei.test.bench;
 
 import mezz.jei.api.runtime.IIngredientManager;
-import mezz.jei.common.search.LuceneSearchStorageBuilder;
+import mezz.jei.common.search.compact.CompactSearchStorageBuilder;
 import mezz.jei.gui.ingredients.IListElement;
 import mezz.jei.gui.ingredients.IListElementInfo;
 import mezz.jei.gui.ingredients.IngredientListElementFactory;
@@ -83,7 +83,7 @@ public final class JeiSearchEngine {
 			FILTER_CONFIG,
 			COLOR_HELPER,
 			MOD_ID_HELPER,
-			LuceneSearchStorageBuilder.FACTORY
+			CompactSearchStorageBuilder.FACTORY
 		);
 
 		long start = System.nanoTime();

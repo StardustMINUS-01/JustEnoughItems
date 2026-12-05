@@ -92,6 +92,11 @@ public final class IngredientCommands {
 			(screen, input) -> prepareToggleIngredientVisibilityAction(input, IEditModeConfig.HideMode.WILDCARD)
 		);
 		commands.add(
+			"Ingredient action",
+			ignored -> true,
+			(ignoredScreen, input) -> prepareElementAction(input)
+		);
+		commands.add(
 			"Give stack to inventory",
 			input -> input.is(keys.getCheatItemStackToInventory()),
 			(screen, input) -> prepareGiveIngredientToInventoryAction(input, GiveAmount.MAX)
@@ -110,11 +115,6 @@ public final class IngredientCommands {
 			"Give item",
 			input -> input.is(keys.getCheatOneItem()),
 			(screen, input) -> prepareGiveIngredientAction(screen, input, GiveAmount.ONE)
-		);
-		commands.add(
-			"Ingredient action",
-			ignored -> true,
-			(ignoredScreen, input) -> prepareElementAction(input)
 		);
 		commands.add(
 			"Show recipes",

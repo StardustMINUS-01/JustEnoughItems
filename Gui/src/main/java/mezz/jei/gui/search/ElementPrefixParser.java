@@ -9,6 +9,7 @@ import mezz.jei.api.search.ISearchStorageBuilderFactory;
 import mezz.jei.common.config.IIngredientFilterConfig;
 import mezz.jei.common.util.Translator;
 import mezz.jei.common.search.LimitedStringStorageBuilder;
+import mezz.jei.common.search.compact.CompactSearchStorageBuilder;
 import mezz.jei.common.search.PrefixInfo;
 import mezz.jei.common.config.SearchMode;
 import mezz.jei.gui.ingredients.IListElement;
@@ -41,7 +42,8 @@ public class ElementPrefixParser {
 		IModIdHelper modIdHelper,
 		ISearchStorageBuilderFactory searchStorageBuilderFactory
 	) {
-		ISearchStorageBuilderFactory limitedStringStorageBuilderFactory = createLimitedStringStorageBuilderFactory(searchStorageBuilderFactory);
+		ISearchStorageBuilderFactory limitedStringStorageBuilderFactory = searchStorageBuilderFactory instanceof CompactSearchStorageBuilder.Factory
+			? searchStorageBuilderFactory : createLimitedStringStorageBuilderFactory(searchStorageBuilderFactory);
 
 		this.noPrefix = new PrefixInfo<>(
 			"unprefixed",

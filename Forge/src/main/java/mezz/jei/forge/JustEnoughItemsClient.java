@@ -86,6 +86,8 @@ public class JustEnoughItemsClient {
 		Internal.setKeyMappings(keyMappings);
 
 		ClientPacketRouter packetRouter = new ClientPacketRouter(serverConnection, serverConfig);
+		packetRouter.clientHandlers.put(mezz.jei.common.network.PacketIdClient.PATTERN_ENCODING_RESULT,
+			mezz.jei.forge.compat.ae2.patternencoding.PacketPatternEncodingResult::readPacketData);
 		networkHandler.registerClientPacketHandler(packetRouter);
 
 		List<IModPlugin> plugins = ForgePluginFinder.getModPlugins();

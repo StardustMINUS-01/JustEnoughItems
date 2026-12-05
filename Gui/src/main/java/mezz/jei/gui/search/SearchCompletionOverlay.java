@@ -2,6 +2,7 @@ package mezz.jei.gui.search;
 
 import mezz.jei.common.gui.elements.DrawableNineSliceTexture;
 import mezz.jei.common.search.PrefixInfo;
+import mezz.jei.common.search.compact.PinyinQuery;
 import mezz.jei.common.config.SearchMode;
 import mezz.jei.common.util.ImmutableRect2i;
 import mezz.jei.gui.ingredients.IListElement;
@@ -19,13 +20,12 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
+import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.function.IntSupplier;
 
 public class SearchCompletionOverlay {
@@ -54,8 +54,9 @@ public class SearchCompletionOverlay {
 	private final IntSupplier maxVisibleRows;
 
 	private final List<CompletionCandidate> filteredCandidates = new ArrayList<>();
-	private final Map<PrefixInfo<IListElementInfo<?>, IListElement<?>>, List<String>> dynamicStrings = new IdentityHashMap<>();
+	private final boolean recipeRoles;
 	private boolean visible = false;
+	private boolean selectionExplicit;
 	private int selectedIndex = 0;
 	private int scrollOffset = 0;
 	private @Nullable String lastText;
@@ -77,7 +78,8 @@ public class SearchCompletionOverlay {
 
 	private final List<RowLayout> rowLayouts = new ArrayList<>();
 
-	public SearchCompletionOverlay(ISearchCompletionProvider completionProvider, DrawableNineSliceTexture background, IntSupplier maxVisibleRows) {
+	public SearchCompletionOverlay(ISearchCompletionProvider completionProvider, DrawableNineSliceTexture background, IntSupplier maxVisibleRows, boolean recipeRoles) {
+		this.recipeRoles = recipeRoles;
 		this.completionProvider = completionProvider;
 		this.background = background;
 		this.maxVisibleRows = maxVisibleRows;
@@ -94,7 +96,7 @@ public class SearchCompletionOverlay {
 		}
 		dismissedText = null;
 		dismissedCursorPos = -1;
-		if (text.isBlank() && !text.isEmpty()) {
+		if (!recipeRoles && text.isBlank() && !text.isEmpty()) {
 			filteredCandidates.clear();
 			hide();
 			lastText = null;
@@ -105,6 +107,8 @@ public class SearchCompletionOverlay {
 		Collection<PrefixInfo<IListElementInfo<?>, IListElement<?>>> prefixInfos = completionProvider.getAllPrefixInfos();
 		long completionRevision = completionProvider.getCompletionRevision();
 		int prefixModesHash = getPrefixModesHash(prefixInfos);
+		if (recipeRoles)
+			prefixModesHash = 31 * prefixModesHash + completionProvider.getPinyinFlags();
 		if (!text.equals(candidateLimitText) ||
 			cursorPos != candidateLimitCursorPos ||
 			completionRevision != candidateLimitCompletionRevision ||
@@ -124,21 +128,35 @@ public class SearchCompletionOverlay {
 		) {
 			return;
 		}
-		if (completionRevision != lastCompletionRevision) {
-			dynamicStrings.clear();
+		if (!text.equals(lastText) || cursorPos != lastCursorPos) {
+			selectionExplicit = false;
+			if (recipeRoles)
+				selectedIndex = 0;
 		}
 		lastText = text;
 		lastCursorPos = cursorPos;
 		lastCompletionRevision = completionRevision;
 		lastPrefixModesHash = prefixModesHash;
 
-		List<Token> tokens = SearchTokenizer.tokenize(text);
-		String currentToken = extractCurrentToken(tokens, text, cursorPos);
+		List<Token> tokens = recipeRoles ? SearchTokenizer.tokenizeRecipe(text) : SearchTokenizer.tokenize(text);
+		var range = completionRange(text, cursorPos, tokens);
+		String currentToken = text.substring(range.start(), cursorPos);
 		boolean hasPredicateBefore = hasPredicateBefore(tokens, cursorPos);
 
 		filteredCandidates.clear();
 		dynamicCandidatesTruncated = false;
-		if (text.isEmpty()) {
+		if (recipeRoles && !range.hasRole()) {
+			for (String role : List.of("i:", "o:", "c:", "r:")) {
+				if (role.regionMatches(true, 0, currentToken, 0, currentToken.length())) {
+					filteredCandidates.add(new CompletionCandidate(role, role, Component.translatable("jei.search.completion.role." + role.charAt(0)), CandidateCategory.PREFIX));
+				}
+			}
+		}
+		if (range.hasRole() && Character.toLowerCase(text.charAt(range.start() - 2)) == 'r') {
+			if (currentToken.isEmpty()) {
+				filteredCandidates.add(new CompletionCandidate("", "r:", Component.translatable("jei.search.completion.role.r"), CandidateCategory.HINT));
+			}
+		} else if ((range.hasRole() && currentToken.isEmpty()) || text.isEmpty()) {
 			addPrefixCandidates(prefixInfos, currentToken);
 			selectedIndex = 0;
 		} else if (!currentToken.isEmpty()) {
@@ -150,7 +168,8 @@ public class SearchCompletionOverlay {
 					addStaticCandidates(prefixInfos, currentToken, hasPredicateBefore);
 				}
 			} else {
-				addStaticCandidates(prefixInfos, currentToken, hasPredicateBefore);
+				if (!range.hasRole())
+					addStaticCandidates(prefixInfos, currentToken, hasPredicateBefore);
 				addNoPrefixDynamicCandidates(prefixInfos, currentToken);
 			}
 		} else {
@@ -232,19 +251,14 @@ public class SearchCompletionOverlay {
 		String currentToken
 	) {
 		String query = stripMatchingQuotes(currentToken.substring(1));
-		String queryLower = query.toLowerCase(Locale.ENGLISH);
+		var matches = completionMatcher(query);
 
 		String prefixStr = String.valueOf(prefixInfo.getPrefix());
 		boolean quoteWrapper = currentToken.length() > 1 && currentToken.charAt(1) == '"';
 		int count = 0;
-		for (String s : getDynamicStrings(prefixInfo)) {
-			if (s.toLowerCase(Locale.ENGLISH).startsWith(queryLower)) {
-				String insertion;
-				if (quoteWrapper) {
-					insertion = prefixStr + '"' + s + '"';
-				} else {
-					insertion = prefixStr + s;
-				}
+		for (String s : completionProvider.getCompletionStrings(prefixInfo)) {
+			if (matches.test(s)) {
+				String insertion = prefixStr + insertionText(s, quoteWrapper);
 				if (insertion.equals(currentToken)) {
 					continue;
 				}
@@ -263,7 +277,7 @@ public class SearchCompletionOverlay {
 		String currentToken
 	) {
 		String query = stripMatchingQuotes(currentToken);
-		String queryLower = query.toLowerCase(Locale.ENGLISH);
+		var matches = completionMatcher(query);
 		boolean quoteWrapper = currentToken.startsWith("\"");
 		// Preserve candidate order when the on-demand limit expands.
 		Map<String, CompletionCandidate> uniqueCandidates = new LinkedHashMap<>();
@@ -271,8 +285,8 @@ public class SearchCompletionOverlay {
 			if (info.getMode() != SearchMode.ENABLED || !info.supportsDynamicCompletion()) {
 				continue;
 			}
-			for (String s : getDynamicStrings(info)) {
-				if (s.toLowerCase(Locale.ENGLISH).startsWith(queryLower)) {
+			for (String s : completionProvider.getCompletionStrings(info)) {
+				if (matches.test(s)) {
 					if (uniqueCandidates.containsKey(s)) {
 						continue;
 					}
@@ -280,12 +294,7 @@ public class SearchCompletionOverlay {
 						dynamicCandidatesTruncated = true;
 						break outer;
 					}
-					String insertion;
-					if (quoteWrapper) {
-						insertion = '"' + s + '"';
-					} else {
-						insertion = s;
-					}
+					String insertion = insertionText(s, quoteWrapper);
 					uniqueCandidates.put(s, new CompletionCandidate(insertion, s, info.getDescription(), CandidateCategory.DYNAMIC));
 				}
 			}
@@ -293,38 +302,37 @@ public class SearchCompletionOverlay {
 		filteredCandidates.addAll(uniqueCandidates.values());
 	}
 
-	private List<String> getDynamicStrings(PrefixInfo<IListElementInfo<?>, IListElement<?>> prefixInfo) {
-		return dynamicStrings.computeIfAbsent(prefixInfo, info -> {
-			Set<String> uniqueStrings = new TreeSet<>();
-			for (IListElementInfo<?> elementInfo : completionProvider.getAllElementInfos()) {
-				uniqueStrings.addAll(info.getStrings(elementInfo));
-			}
-			return List.copyOf(uniqueStrings);
-		});
+	private Predicate<String> completionMatcher(String query) {
+		String lower = query.toLowerCase(Locale.ROOT);
+		var phonetic = recipeRoles ? PinyinQuery.compile(lower, completionProvider.getPinyinFlags()) : null;
+		return value -> value.toLowerCase(Locale.ROOT).startsWith(lower) || phonetic != null && phonetic.matches(value);
 	}
 
-	private static int findTokenBoundary(List<Token> tokens, int cursorPos, boolean start) {
-		for (Token token : tokens) {
-			if (cursorPos >= token.start() && cursorPos <= token.end()) {
-				if (start) {
-					return token.start();
-				}
-				return token.end();
-			}
+	private String insertionText(String value, boolean quoted) {
+		if (!recipeRoles)
+			return quoted ? '"' + value + '"' : value;
+		if (quoted || value.startsWith("-") || value.chars().anyMatch(c -> Character.isWhitespace(c) || c == '|' || c == '"' || c == '\\')) {
+			return '"' + value.replace("\\", "\\\\").replace("\"", "\\\"") + '"';
 		}
-		return cursorPos;
+		return value;
 	}
 
-	private static String extractCurrentToken(List<Token> tokens, String text, int cursorPos) {
-		if (cursorPos <= 0) {
-			return "";
+	private record CompletionRange(int start, int end, boolean hasRole) {}
+
+	private CompletionRange completionRange(String text, int cursor, List<Token> tokens) {
+		int start = cursor;
+		int end = cursor;
+		for (var token : tokens) {
+			if ((!recipeRoles || !token.operator()) && cursor >= token.start() && cursor <= token.end()) {
+				start = token.start();
+				end = token.end();
+				break;
+			}
 		}
-		int start = findTokenBoundary(tokens, cursorPos, true);
-		String token = text.substring(start, cursorPos);
-		if (token.startsWith("-") && token.length() > 1) {
-			token = token.substring(1);
-		}
-		return token;
+		if (start < cursor && text.charAt(start) == '-')
+			start++;
+		boolean hasRole = recipeRoles && start + 2 <= cursor && SearchTokenizer.hasRecipeRole(text, start);
+		return new CompletionRange(hasRole ? start + 2 : start, end, hasRole);
 	}
 
 	private static boolean hasPredicateBefore(List<Token> tokens, int cursorPos) {
@@ -348,6 +356,14 @@ public class SearchCompletionOverlay {
 			return s.substring(1);
 		}
 		return s;
+	}
+
+	public boolean hasExplicitSelection(String text, int cursorPos) {
+		return selectionExplicit && cursorPos == lastCursorPos && text.equals(lastText) && hasSelectableCandidate();
+	}
+
+	public boolean hasSelectableCandidate() {
+		return visible && filteredCandidates.get(selectedIndex).category() != CandidateCategory.HINT;
 	}
 
 	public boolean isVisible() {
@@ -380,6 +396,7 @@ public class SearchCompletionOverlay {
 		}
 		int count = filteredCandidates.size();
 		selectedIndex = Math.floorMod(selectedIndex + delta, count);
+		selectionExplicit = true;
 	}
 
 	public void scroll(int delta) {
@@ -396,6 +413,7 @@ public class SearchCompletionOverlay {
 		int selectedRow = net.minecraft.util.Mth.clamp(selectedIndex - scrollOffset, 0, visibleRowCount - 1);
 		scrollOffset = newScrollOffset;
 		selectedIndex = Math.min(scrollOffset + selectedRow, filteredCandidates.size() - 1);
+		selectionExplicit = true;
 	}
 
 	private void loadMoreCandidatesIfNeeded(int navigatedIndex) {
@@ -420,42 +438,32 @@ public class SearchCompletionOverlay {
 	}
 
 	public void accept(GuiTextFieldFilter searchField) {
-		if (filteredCandidates.isEmpty() || selectedIndex < 0 || selectedIndex >= filteredCandidates.size()) {
-			return;
+		accept(searchField.getValue(), searchField.getCursorPosition()).ifPresent(edit -> {
+			searchField.setValue(edit.text());
+			searchField.setCursorPosition(edit.cursor());
+		});
+	}
+
+	record CompletionEdit(String text, int cursor) {}
+
+	Optional<CompletionEdit> accept(String text, int cursorPos) {
+		update(text, cursorPos);
+		if (!hasSelectableCandidate()) {
+			return Optional.empty();
 		}
 		CompletionCandidate candidate = filteredCandidates.get(selectedIndex);
-		String text = searchField.getValue();
-		int cursorPos = searchField.getCursorPosition();
-
-		List<Token> tokens = SearchTokenizer.tokenize(text);
-		int tokenStart;
-		int tokenEnd;
-		if (candidate.category() == CandidateCategory.OPERATOR) {
-			tokenStart = cursorPos;
-			tokenEnd = cursorPos;
-		} else {
-			tokenStart = findTokenBoundary(tokens, cursorPos, true);
-			tokenEnd = findTokenBoundary(tokens, cursorPos, false);
-		}
-
+		List<Token> tokens = recipeRoles ? SearchTokenizer.tokenizeRecipe(text) : SearchTokenizer.tokenize(text);
+		var range = candidate.category() == CandidateCategory.OPERATOR ? new CompletionRange(cursorPos, cursorPos, false) : completionRange(text, cursorPos, tokens);
 		String insertion = candidate.insertion();
-		if (candidate.category() != CandidateCategory.OPERATOR &&
-			tokenStart < text.length() && text.charAt(tokenStart) == '-'
-		) {
-			insertion = "-" + insertion;
-		}
-
-		String newText = text.substring(0, tokenStart) + insertion + text.substring(tokenEnd);
-		int newCursorPos = tokenStart + insertion.length();
-
-		searchField.setValue(newText);
-		searchField.setCursorPosition(newCursorPos);
+		String newText = text.substring(0, range.start()) + insertion + text.substring(range.end());
+		int newCursorPos = range.start() + insertion.length();
 
 		if (candidate.category() == CandidateCategory.DYNAMIC || candidate.category() == CandidateCategory.OPERATOR) {
 			dismiss(newText, newCursorPos);
 		} else {
 			update(newText, newCursorPos);
 		}
+		return Optional.of(new CompletionEdit(newText, newCursorPos));
 	}
 
 	public boolean handleMouseClicked(double mouseX, double mouseY, GuiTextFieldFilter searchField) {
@@ -619,6 +627,7 @@ public class SearchCompletionOverlay {
 				int rowY = y + BORDER + row.y();
 				if (mouseY >= rowY && mouseY < rowY + row.height()) {
 					selectedIndex = scrollOffset + i;
+					selectionExplicit = true;
 					break;
 				}
 			}

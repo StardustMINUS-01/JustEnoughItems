@@ -13,6 +13,8 @@ import mezz.jei.api.runtime.IIngredientManager;
 import mezz.jei.api.runtime.IIngredientVisibility;
 import mezz.jei.api.search.ISearchStorageBuilderFactory;
 import mezz.jei.common.config.DebugConfig;
+import mezz.jei.common.config.IngredientFilterConfig;
+import mezz.jei.common.search.compact.PinyinOption;
 import mezz.jei.common.config.IClientConfig;
 import mezz.jei.common.config.IClientToggleState;
 import mezz.jei.common.config.IIngredientFilterConfig;
@@ -25,6 +27,8 @@ import mezz.jei.gui.overlay.ingredients.IIngredientGridSource;
 import mezz.jei.gui.overlay.elements.IngredientElement;
 import mezz.jei.gui.search.ElementPrefixParser;
 import mezz.jei.gui.search.ElementSearch;
+import mezz.jei.gui.search.ElementCorpus;
+import mezz.jei.common.search.compact.CompactSearchStorageBuilder;
 import mezz.jei.gui.search.ElementSearchIndex;
 import mezz.jei.gui.search.IElementSearch;
 import mezz.jei.gui.search.ISearchCompletionProvider;
@@ -64,7 +68,6 @@ public class IngredientFilter
 	private final IIngredientManager ingredientManager;
 	private Comparator<IListElement<?>> ingredientComparator;
 	private final ISearchStorageBuilderFactory searchStorageBuilderFactory;
-	private long ingredientIdentityRevision;
 	private final IModIdHelper modIdHelper;
 	private final IIngredientVisibility ingredientVisibility;
 	private final IngredientTypeSortingConfig ingredientTypeSortingConfig;
@@ -82,7 +85,10 @@ public class IngredientFilter
 	private List<IListElement<?>> sortedIngredients;
 	private final Map<IListElement<?>, IListElementInfo<?>> elementInfoCache = new LinkedHashMap<>();
 	private final Set<IListElement<?>> dirtyIngredients = Collections.newSetFromMap(new IdentityHashMap<>());
+	private final Map<PrefixInfo<IListElementInfo<?>, IListElement<?>>, List<String>> completionStrings = new IdentityHashMap<>();
 	private long completionRevision;
+	private long ingredientIdentityRevision;
+	private long recipeIndexGeneration;
 	private final Set<ElementSearchIndex> dirtySearchIndexes = EnumSet.noneOf(ElementSearchIndex.class);
 	private boolean ingredientAliasesDirty;
 	private boolean sortIndexesDirty;
@@ -111,8 +117,20 @@ public class IngredientFilter
 		this.ingredientVisibility = ingredientVisibility;
 		this.ingredientTypeSortingConfig = ingredientTypeSortingConfig;
 		this.elementPrefixParser = new ElementPrefixParser(ingredientManager, config, colorHelper, modIdHelper, searchStorageBuilderFactory);
-		this.elementSearch = new ElementSearch(elementPrefixParser, ingredients, ingredientManager);
+		this.elementSearch = createElementSearch(ingredients);
 		addConfigListeners(clientConfig, config);
+		if (elementSearch instanceof ElementCorpus && config instanceof IngredientFilterConfig nativeConfig) {
+			for (var entry : nativeConfig.pinyinOptions().entrySet()) {
+				Internal.registerRuntimeListenerRemoval(entry.getValue().addListener(change -> {
+					if (entry.getKey() == PinyinOption.ENABLED && change.newValue() && elementSearch instanceof ElementCorpus corpus) {
+						corpus.warmPinyin();
+					}
+					invalidateCache();
+					invalidateCandidateCache();
+					notifyListenersOfChange();
+				}));
+			}
+		}
 
 		LOGGER.info("Adding {} ingredients", ingredients.size());
 		cacheElementInfos(ingredients);
@@ -134,19 +152,11 @@ public class IngredientFilter
 		clientToggleState.addEditModeToggleListener(this);
 	}
 
-	public IngredientSearchSnapshot createRecipeSearchSnapshot(Set<String> tokens) {
-		return createRecipeSearchSnapshot(tokens, null);
-	}
-
-	public IngredientSearchSnapshot createRecipeSearchSnapshot(Set<String> tokens, @Nullable IngredientSearchSnapshot previous) {
-		updateDirtyState();
-		return new IngredientSearchSnapshot(tokens, elementSearch, elementPrefixParser,
-			ingredientManager, config, modIdHelper, searchStorageBuilderFactory, ingredientIdentityRevision, completionRevision, previous);
-	}
-
-	public long getIngredientSearchRevision() {
-		updateDirtyState();
-		return completionRevision;
+	private IElementSearch createElementSearch(Collection<IListElementInfo<?>> infos) {
+		if (searchStorageBuilderFactory instanceof CompactSearchStorageBuilder.Factory nativeFactory) {
+			return new ElementCorpus(elementPrefixParser, infos, ingredientManager, nativeFactory.options());
+		}
+		return new ElementSearch(elementPrefixParser, infos, ingredientManager);
 	}
 
 	private void addConfigListeners(IClientConfig clientConfig, IIngredientFilterConfig config) {
@@ -177,7 +187,11 @@ public class IngredientFilter
 		IListElement<V> element = info.getElement();
 		updateHiddenState(element);
 
+		int previousCount = elementSearch instanceof ElementCorpus ? elementSearch.getAllIngredients().size() : -1;
 		this.elementSearch.add(info, ingredientManager);
+		if (previousCount >= 0 && previousCount == elementSearch.getAllIngredients().size())
+			recipeIndexGeneration++;
+		this.sortedIngredients = null;
 		this.elementInfoCache.put(element, info);
 
 		invalidateCache();
@@ -188,7 +202,31 @@ public class IngredientFilter
 		ingredientListCached = null;
 	}
 
+	public IngredientSearchSnapshot createRecipeSearchSnapshot(Set<String> tokens) {
+		return createRecipeSearchSnapshot(tokens, null);
+	}
+
+	public IngredientSearchSnapshot createRecipeSearchSnapshot(Set<String> tokens, @Nullable IngredientSearchSnapshot previous) {
+		updateDirtyState();
+		return new IngredientSearchSnapshot(tokens, elementSearch, elementPrefixParser,
+			ingredientManager, config, modIdHelper, searchStorageBuilderFactory, ingredientIdentityRevision, completionRevision, previous);
+	}
+
+	public boolean canWarmRecipeIndex() {
+		return elementSearch instanceof ElementCorpus && !ingredientAliasesDirty && dirtyIngredients.isEmpty() && dirtySearchIndexes.isEmpty() && !sortIndexesDirty;
+	}
+
+	public long getRecipeIndexGeneration() { return recipeIndexGeneration; }
+
+	public long getRecipeIdentityRevision() { return ingredientIdentityRevision; }
+
+	public long getIngredientSearchRevision() {
+		updateDirtyState();
+		return completionRevision;
+	}
+
 	public void rebuildItemFilter() {
+		recipeIndexGeneration++;
 		ingredientIdentityRevision++;
 		this.sortedIngredients = null;
 		this.invalidateCache();
@@ -198,7 +236,7 @@ public class IngredientFilter
 		this.elementInfoCache.clear();
 		cacheElementInfos(elementInfos);
 		this.ingredientComparator = this.sortIndexUpdater.apply(elementInfos);
-		this.elementSearch = new ElementSearch(this.elementPrefixParser, elementInfos, ingredientManager);
+		this.elementSearch = createElementSearch(elementInfos);
 		this.dirtyIngredients.clear();
 		this.dirtySearchIndexes.clear();
 		this.ingredientAliasesDirty = false;
@@ -278,6 +316,7 @@ public class IngredientFilter
 		}
 		if (changed) {
 			invalidateCache();
+			invalidateCandidateCache();
 			notifyListenersOfChange();
 		}
 	}
@@ -290,6 +329,9 @@ public class IngredientFilter
 		) && isIngredientTypeVisible(typedIngredient.getType());
 		if (element.isVisible() != visible) {
 			element.setVisible(visible);
+			if (elementSearch instanceof ElementCorpus corpus) {
+				corpus.updateVisibility(element);
+			}
 			return true;
 		}
 		return false;
@@ -303,6 +345,7 @@ public class IngredientFilter
 			.ifPresent(element -> {
 				if (updateHiddenState(element)) {
 					invalidateCache();
+					invalidateCandidateCache();
 					notifyListenersOfChange();
 				}
 			});
@@ -322,6 +365,7 @@ public class IngredientFilter
 		}
 		if (changed) {
 			invalidateCache();
+			invalidateCandidateCache();
 			notifyListenersOfChange();
 		}
 	}
@@ -362,11 +406,18 @@ public class IngredientFilter
 			.filter(s -> !s.isEmpty())
 			.toList();
 
-		if (searchTokens.isEmpty()) {
+		if (searchTokens.isEmpty() || elementSearch instanceof ElementCorpus) {
 			if (sortedIngredients == null) {
 				sortedIngredients = this.elementSearch.getAllIngredients().parallelStream()
 					.sorted(ingredientComparator)
 					.toList();
+			}
+			if (!searchTokens.isEmpty() && elementSearch instanceof ElementCorpus corpus) {
+				long[] matches = corpus.emptyMatches();
+				for (SearchTokens group : searchTokens) {
+					corpus.unionGroup(group.toSearch(), group.toRemove(), matches);
+				}
+				return corpus.visibleMatches(sortedIngredients, matches).map(IListElement::getTypedIngredient);
 			}
 			return sortedIngredients.stream()
 				.filter(IListElement::isVisible)
@@ -418,6 +469,8 @@ public class IngredientFilter
 			}
 		}
 		if (changed) {
+			recipeIndexGeneration++;
+			ingredientIdentityRevision++;
 			invalidateCache();
 			invalidateCandidateCache();
 			notifyListenersOfChange();
@@ -514,13 +567,30 @@ public class IngredientFilter
 		return elementPrefixParser.allPrefixInfos();
 	}
 
-	@Override
 	public Collection<IListElementInfo<?>> getAllElementInfos() {
 		updateDirtyState();
 		return Collections.unmodifiableCollection(elementInfoCache.values());
 	}
 
+	@Override
+	public Collection<String> getCompletionStrings(PrefixInfo<IListElementInfo<?>, IListElement<?>> prefix) {
+		updateDirtyState();
+		return completionStrings.computeIfAbsent(prefix, info -> {
+			var values = new java.util.TreeSet<String>();
+			for (var element : elementInfoCache.values()) {
+				values.addAll(info.getStrings(element));
+			}
+			return List.copyOf(values);
+		});
+	}
+
+	@Override
+	public int getPinyinFlags() {
+		return config instanceof IngredientFilterConfig nativeConfig ? nativeConfig.pinyinFlags() : 0;
+	}
+
 	private void invalidateCandidateCache() {
+		completionStrings.clear();
 		completionRevision++;
 	}
 

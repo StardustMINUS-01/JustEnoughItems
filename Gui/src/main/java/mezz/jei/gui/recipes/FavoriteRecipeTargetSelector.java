@@ -8,6 +8,8 @@
  */
 package mezz.jei.gui.recipes;
 
+import mezz.jei.gui.favorites.FavoriteRecipeStore;
+import mezz.jei.gui.input.FocusedRecipe;
 import mezz.jei.api.gui.IRecipeLayoutDrawable;
 import mezz.jei.api.gui.ingredient.IRecipeSlotDrawable;
 import mezz.jei.api.gui.ingredient.IRecipeSlotView;
@@ -48,6 +50,15 @@ public final class FavoriteRecipeTargetSelector {
 		List<Target> targets = getTargets(recipeLayout, keyFactory);
 		int selectedIndex = getInitialIndex(targets, storedTarget);
 		return new FavoriteRecipeTargetSelector(targets, keyFactory, selectedIndex);
+	}
+
+	public void selectFirstFavorite(FavoriteRecipeStore store, FocusedRecipe recipe) {
+		for (int i = 0; i < targets.size(); i++) {
+			if (store.getManualEntry(targets.get(i).key()).filter(entry -> entry.recipe().equals(recipe)).isPresent()) {
+				selectedIndex = i;
+				return;
+			}
+		}
 	}
 
 	public int targetCount() {

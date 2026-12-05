@@ -23,7 +23,7 @@ import mezz.jei.common.Internal;
 import mezz.jei.common.config.IClientConfig;
 import mezz.jei.common.config.IClientConfigs;
 import mezz.jei.common.config.RecipeSorterStage;
-import mezz.jei.common.search.LuceneSearchStorageBuilder;
+import mezz.jei.common.search.compact.CompactSearchStorageBuilder;
 import mezz.jei.common.config.RecipeGuiNavigationMode;
 import mezz.jei.common.transfer.RecipeTransferService;
 import mezz.jei.common.util.ImmutableSize2i;
@@ -84,6 +84,7 @@ public class RecipeGuiLogic implements IRecipeGuiLogic {
 	private boolean initialState = true;
 	private ILookupState state;
 	private boolean scrolling;
+	private @Nullable Double pendingScrollAnchor;
 	private RecipeGuiGrid recipeGuiGrid = new RecipeGuiGrid(1, 1);
 	private final NavigationHistory<ILookupState> stateHistory = new NavigationHistory<>();
 	private final LookupHistory lookupHistory;
@@ -105,7 +106,7 @@ public class RecipeGuiLogic implements IRecipeGuiLogic {
 		BookmarkList bookmarks,
 		IRecipeLayoutWithButtonsFactory recipeLayoutFactory
 	) {
-		this(recipeManager, ingredientManager, lookupHistory, recipeTransferService, stateListener, focusFactory, bookmarks, recipeLayoutFactory, () -> RecipePreferenceRules.EMPTY, LuceneSearchStorageBuilder.FACTORY);
+		this(recipeManager, ingredientManager, lookupHistory, recipeTransferService, stateListener, focusFactory, bookmarks, recipeLayoutFactory, () -> RecipePreferenceRules.EMPTY, CompactSearchStorageBuilder.FACTORY);
 	}
 
 	public RecipeGuiLogic(
@@ -150,46 +151,56 @@ public class RecipeGuiLogic implements IRecipeGuiLogic {
 		Internal.getOptionalClientConfigs().ifPresent(configs -> {
 			boolean blockTags = configs.getClientConfig().lookupBlockTagsEnabled().get();
 			if (searchBlockTags != null && searchBlockTags != blockTags) {
-				searchSession.clear();
-				rebuildDisplayedState();
+				searchSession.resetView();
+				rebuildDisplayedState(true);
 			}
 			searchBlockTags = blockTags;
 		});
 		RecipePreferenceRules rules = preferenceRulesSupplier.get();
 		if (searchSession.needsPreferenceRefresh(rules) || searchSession.needsIngredientRefresh()) {
-			rebuildDisplayedState();
+			rebuildDisplayedState(true);
 		}
 		Optional<RecipeSearchSession.Result> completed;
 		try {
 			completed = searchSession.tick(rules);
 		} catch (RuntimeException | LinkageError e) {
-			searchSession.clear();
-			LOGGER.error("Recipe search failed for query '{}' in mode {}", searchQueryText, filterMode, e);
-			net.minecraft.client.Minecraft.getInstance().gui.getChat().addMessage(Component.translatable("gui.jei.recipe_filter.error"));
+			onRecipeSearchFailure(e);
 			return;
 		}
-		completed.ifPresent(result -> {
-			IRecipeCategory<?> selected = state.getFocusedRecipes().getRecipeCategory();
-			int recipeIndex = state.getRecipeIndex();
-			int recipesPerPage = state.getRecipesPerPage();
-			this.searchIngredientMatcher = result.ingredientMatcher();
-			this.displayedSearchQuery = result.query();
-			this.state = new ProjectedLookupState(unfilteredState, result.recipes());
-			this.state.moveToRecipeCategory(selected);
-			this.state.setRecipesPerPage(recipesPerPage);
-			if (displayedSearchRevision == result.revision() && state.getFocusedRecipes().getRecipeCategory() == selected) {
-				LookupStatePositionUtil.restoreRecipeIndex(state, recipeIndex);
-			}
-			this.displayedSearchRevision = result.revision();
-			if (pendingSearchPosition != null && !searchSession.isSearching()) {
-				restorePosition(pendingSearchPosition);
-				pendingSearchPosition = null;
-			}
+		completed.ifPresent(result -> applySearchResult(result, true));
+	}
+
+	private void onRecipeSearchFailure(Throwable e) {
+		searchSession.resetView();
+		LOGGER.error("Recipe search failed for query '{}' in mode {}", searchQueryText, filterMode, e);
+		net.minecraft.client.Minecraft.getInstance().gui.getChat().addMessage(Component.translatable("gui.jei.recipe_filter.error"));
+	}
+
+	private void applySearchResult(RecipeSearchSession.Result result, boolean notify) {
+		IRecipeCategory<?> selected = state.getFocusedRecipes().getRecipeCategory();
+		int recipeIndex = state.getRecipeIndex();
+		int recipesPerPage = state.getRecipesPerPage();
+		double scrollAnchor = state.getScrollState().getRecipeAnchor();
+		this.searchIngredientMatcher = result.ingredientMatcher();
+		this.displayedSearchQuery = result.query();
+		this.state = new ProjectedLookupState(unfilteredState, result.recipes());
+		this.state.moveToRecipeCategory(selected);
+		this.state.setRecipesPerPage(recipesPerPage);
+		if (displayedSearchRevision == result.revision() && state.getFocusedRecipes().getRecipeCategory() == selected) {
+			LookupStatePositionUtil.restoreRecipeIndex(state, recipeIndex);
+			pendingScrollAnchor = scrollAnchor;
+		}
+		this.displayedSearchRevision = result.revision();
+		if (pendingSearchPosition != null && !searchSession.isSearching()) {
+			restorePosition(pendingSearchPosition);
+			pendingSearchPosition = null;
+		}
+		if (notify) {
 			clearLayoutCache();
 			stateListener.onStateChange();
 			if (pendingSearchPosition == null)
 				updateCurrentNavigationEntry();
-		});
+		}
 	}
 
 	@Override
@@ -315,6 +326,16 @@ public class RecipeGuiLogic implements IRecipeGuiLogic {
 		return displayedSearchQuery.matchesInputCandidate(ingredient, searchIngredientMatcher);
 	}
 
+	static boolean usesLowMemorySearch(boolean configured) {
+		return configured || Runtime.getRuntime().maxMemory() < 3L * 1024 * 1024 * 1024;
+	}
+
+	void tickRecipeWarmup(boolean lowMemory) {
+		var client = net.minecraft.client.Minecraft.getInstance();
+		boolean ready = client.player != null && client.getOverlay() == null && Internal.getOptionalJeiRuntime().isPresent();
+		searchSession.tickWarmup(client.level, ready, usesLowMemorySearch(lowMemory), System.nanoTime());
+	}
+
 	void setIngredientSearch(IngredientFilter ingredientSearch) {
 		searchSession.setIngredientSearch(ingredientSearch);
 	}
@@ -348,11 +369,12 @@ public class RecipeGuiLogic implements IRecipeGuiLogic {
 		this.unfilteredState = state;
 		this.state = state;
 		this.initialState = false;
-		this.searchSession.clear();
+		this.pendingScrollAnchor = null;
+		this.searchSession.resetView();
 		this.pendingSearchPosition = null;
 		this.displayedSearchQuery = RecipeSearchQuery.parse("");
 		this.searchIngredientMatcher = (ingredient, token) -> true;
-		rebuildDisplayedState();
+		rebuildDisplayedState(false);
 		clearLayoutCache();
 		if (saveHistory) {
 			navigationEntries.put(state, createNavigationEntry());
@@ -389,12 +411,10 @@ public class RecipeGuiLogic implements IRecipeGuiLogic {
 		this.searchQuery = RecipeSearchQuery.parse(searchQueryText).withDefaultScope(searchScope);
 		this.unfilteredState = entry.getLookupState();
 		this.state = unfilteredState;
-		this.searchSession.clear();
-		this.pendingSearchPosition = null;
+		this.searchSession.resetView();
 		this.displayedSearchQuery = RecipeSearchQuery.parse("");
 		this.searchIngredientMatcher = (ingredient, token) -> true;
-		rebuildDisplayedState();
-		pendingSearchPosition = searchSession.isSearching() ? entry : null;
+		rebuildDisplayedState(false);
 		restorePosition(entry);
 		clearLayoutCache();
 		stateListener.onStateChange();
@@ -423,9 +443,15 @@ public class RecipeGuiLogic implements IRecipeGuiLogic {
 		return Component.translatable(translationKey, ingredientName);
 	}
 
-	private void rebuildDisplayedState() {
+	private void rebuildDisplayedState(boolean notify) {
 		IRecipeCategory<?> selectedCategory = this.state.getFocusedRecipes().getRecipeCategory();
-		searchSession.request(unfilteredState, filterMode, searchQuery);
+		Optional<RecipeSearchSession.Result> immediate;
+		try {
+			immediate = searchSession.request(unfilteredState, filterMode, searchQuery, preferenceRulesSupplier.get(), selectedCategory);
+		} catch (RuntimeException | LinkageError e) {
+			onRecipeSearchFailure(e);
+			return;
+		}
 		if (filterMode.isUnrestricted() && searchQuery.isEmpty()) {
 			this.displayedSearchQuery = searchQuery;
 			this.pendingSearchPosition = null;
@@ -434,7 +460,11 @@ public class RecipeGuiLogic implements IRecipeGuiLogic {
 			this.state.moveToRecipeCategory(selectedCategory);
 			return;
 		}
+		immediate.ifPresent(result -> applySearchResult(result, notify));
+	}
 
+	boolean hasNoSearchResults() {
+		return !searchSession.isSearching() && !hasRecipeResults();
 	}
 
 	boolean isRecipeSearchPending() {
@@ -452,16 +482,21 @@ public class RecipeGuiLogic implements IRecipeGuiLogic {
 		this.filterMode = mode;
 		this.searchQueryText = query;
 		this.searchQuery = RecipeSearchQuery.parse(query).withDefaultScope(searchScope);
-		this.pendingSearchPosition = null;
-		rebuildDisplayedState();
+		rebuildDisplayedState(false);
 		clearLayoutCache();
 		stateListener.onStateChange();
 		updateCurrentNavigationEntry();
 	}
 
 	@Override
+	public void stopRecipeSearch() {
+		searchSession.clear();
+	}
+
+	@Override
 	public void clearRecipeResultSnapshot() {
-		this.searchSession.clear();
+		this.pendingScrollAnchor = null;
+		this.searchSession.resetView();
 		this.pendingSearchPosition = null;
 		this.displayedSearchQuery = RecipeSearchQuery.parse("");
 		this.searchIngredientMatcher = (ingredient, token) -> true;
@@ -591,6 +626,12 @@ public class RecipeGuiLogic implements IRecipeGuiLogic {
 				state.setRecipeIndex(scrollState.getFirstRecipeIndex());
 			}
 			this.scrolling = scrolling;
+		}
+		if (pendingScrollAnchor != null) {
+			if (scrolling) {
+				scrollState.scrollToRecipeAnchor(pendingScrollAnchor);
+			}
+			pendingScrollAnchor = null;
 		}
 		if (scrolling) {
 			return this.cachedRecipeLayoutsWithButtons.subList(scrollState.getFirstRecipeIndex(), scrollState.getEndRecipeIndex(), container);

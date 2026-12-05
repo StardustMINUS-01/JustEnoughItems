@@ -4,7 +4,6 @@ import mezz.jei.common.bookmarks.CraftingStackMatcher;
 import mezz.jei.common.bookmarks.ICraftingGridFillExecutor;
 import mezz.jei.common.config.DebugConfig;
 import mezz.jei.forge.compat.CompatUtil;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
@@ -12,7 +11,6 @@ import net.minecraft.world.item.ItemStack;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
@@ -41,32 +39,13 @@ public class SophisticatedCraftingGridFillExecutor implements ICraftingGridFillE
 	@Override
 	public int fill(ServerPlayer player, int containerId, List<ItemStack> targetStacks, int multiplier) {
 		AbstractContainerMenu menu = player.containerMenu;
-		if (menu.containerId != containerId || targetStacks.isEmpty()) {
+		var grid = SophisticatedCraftingGridAccess.prepareGrid(player, containerId, null, targetStacks);
+		if (grid.isEmpty()) {
 			return 0;
 		}
-		Optional<SophisticatedCraftingGridAccess> optionalAccess = SophisticatedCraftingGridAccess.find(menu);
-		if (optionalAccess.isEmpty()) {
-			return 0;
-		}
-		SophisticatedCraftingGridAccess access = optionalAccess.get();
-		access.ensureOpen();
+		var access = grid.get();
 
-		// Same fill approach as Sophisticated's own JEI transfer: clear the old grid, pull from storage + player
-		// inventory, and fill as many complete sets as available.
-		ItemStack[] stacks = new ItemStack[SophisticatedCraftingGridAccess.GRID_SIZE];
-		Arrays.fill(stacks, ItemStack.EMPTY);
-		for (int i = 0; i < SophisticatedCraftingGridAccess.GRID_SIZE && i < targetStacks.size(); i++) {
-			stacks[i] = targetStacks.get(i);
-		}
-		List<ItemStack> recipeStacks = Arrays.asList(stacks);
-		ResourceLocation recipeId = SophisticatedCraftingGridAccess.resolveRecipeId(player, recipeStacks);
-		if (recipeId == null) {
-			return 0;
-		}
-		access.fillGrid(player, recipeId, recipeStacks);
-		menu.slotsChanged(player.getInventory());
-
-		int capped = capToMultiplier(player, access, recipeStacks, multiplier);
+		int capped = capToMultiplier(player, access, targetStacks, multiplier);
 		if (capped > 0) {
 			player.getInventory().setChanged();
 			menu.broadcastChanges();
@@ -88,7 +67,7 @@ public class SophisticatedCraftingGridFillExecutor implements ICraftingGridFillE
 			if (stack.isEmpty()) {
 				continue;
 			}
-			int required = recipeStacks.get(i).getCount() * multiplier;
+			int required = i < recipeStacks.size() ? recipeStacks.get(i).getCount() * multiplier : 0;
 			if (stack.getCount() <= required) {
 				continue;
 			}

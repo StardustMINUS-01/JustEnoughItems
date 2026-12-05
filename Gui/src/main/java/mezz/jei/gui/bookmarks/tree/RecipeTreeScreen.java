@@ -1,7 +1,17 @@
 package mezz.jei.gui.bookmarks.tree;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import mezz.jei.common.input.IInputTarget;
+import mezz.jei.gui.input.GuiInputController;
+import mezz.jei.gui.input.GuiInputScene;
+import mezz.jei.gui.input.InputArea;
+import mezz.jei.gui.input.InputCommands;
+import mezz.jei.gui.input.ITextInputHandler;
+import mezz.jei.gui.input.InteractiveTooltipController;
+import mezz.jei.gui.input.focus.GuiKeyboardFocus;
+import mezz.jei.common.input.IInternalKeyMappings;
+import mezz.jei.common.input.IGuiInputLayer;
+import mezz.jei.common.input.interaction.InputAction;
+import mezz.jei.common.input.interaction.ConsumedInput;
 import mezz.jei.common.input.interaction.IInputInteraction;
 import mezz.jei.gui.recipes.RecipesGui;
 
@@ -67,8 +77,9 @@ public final class RecipeTreeScreen extends Screen {
 	private final List<SummaryEntry> recipeDetails = new ArrayList<>();
 	private @Nullable RecipeTreeSidebarLayout<SummaryEntry> sidebarLayout;
 	private final BookmarkCandidateTooltipState candidateTooltips = new BookmarkCandidateTooltipState();
-	private final IInputTarget candidateInputs;
-	private @Nullable IInputInteraction candidateInteraction;
+	private final GuiInputController candidateInputs;
+	private final IGuiInputLayer candidateLayer;
+	private @Nullable InputConstants.Key characterSuppressionKey;
 	private final RecipeTreeSidebarClick<ITypedIngredient<?>> sidebarClicks = new RecipeTreeSidebarClick<>();
 	private @Nullable RecipeTreeLayout.Node selected;
 	private @Nullable RecipeTreePreview preview;
@@ -101,7 +112,8 @@ public final class RecipeTreeScreen extends Screen {
 		this.ingredients = ingredients;
 		// This standalone screen has no overlay GUI properties, so global JEI input skips it.
 		var recipesGui = (RecipesGui) Internal.getJeiRuntime().getRecipesGui();
-		this.candidateInputs = recipesGui.getForegroundInputLayer();
+		this.candidateLayer = recipesGui.getForegroundInputLayer();
+		this.candidateInputs = createCandidateInputs();
 		bookmarks.getTreeViewState(groupId).ifPresent(state -> {
 			pendingViewState = state;
 			showBookmarks = state.bookmarksVisible();
@@ -117,8 +129,88 @@ public final class RecipeTreeScreen extends Screen {
 		this.sourceMenu = client.player == null ? null : client.player.containerMenu;
 	}
 
+	private GuiInputController createCandidateInputs() {
+		ITextInputHandler searchInput = new ITextInputHandler() {
+			@Override
+			public boolean hasKeyboardFocus() {
+				return searchBox != null && searchBox.isFocused();
+			}
+
+			@Override
+			public void focus() {
+				if (searchBox != null) {
+					setFocused(searchBox);
+					searchBox.setFocused(true);
+				}
+			}
+
+			@Override
+			public void clearFocus() {
+				if (searchBox != null) {
+					searchBox.setFocused(false);
+					if (getFocused() == searchBox) {
+						setFocused(null);
+					}
+				}
+			}
+
+			@Override
+			public boolean onCharTyped(char codePoint, int modifiers) {
+				return hasKeyboardFocus() && searchBox.charTyped(codePoint, modifiers);
+			}
+
+			@Override
+			public boolean containsMouse(double x, double y) {
+				return searchBox != null && searchBox.isMouseOver(x, y);
+			}
+
+			@Override
+			public Optional<IInputInteraction> beginInput(Screen screen, UserInput input, IInternalKeyMappings keys) {
+				if (containsMouse(input.getMouseX(), input.getMouseY()) && input.is(keys.getHoveredClearSearchBar())) {
+					return Optional.of(InputAction.run(() -> {
+							searchBox.setValue("");
+							focus();
+						})
+						.within(searchBox::isMouseOver));
+				}
+				if (hasKeyboardFocus() && input.is(keys.getEscapeKey())) {
+					return Optional.of(InputAction.run(this::clearFocus));
+				}
+				if (hasKeyboardFocus() && input.is(keys.getEnterKey())) {
+					return Optional.of(InputAction.run(this::goToNextMatch));
+				}
+				return hasKeyboardFocus() && input.ifKeyboardEvent(searchBox::keyPressed) ? Optional.of(ConsumedInput.INSTANCE) : Optional.empty();
+			}
+
+			private void goToNextMatch() {
+				if (tree == null || searchText.isBlank()) {
+					clearFocus();
+					return;
+				}
+				tree.nextSearchMatch().ifPresent(node -> {
+					panX = (viewportLeft() + viewportRight()) / 2.0 - (node.x() + RecipeTreeLayout.WIDTH / 2.0) * zoom;
+					panY = (TOP + height) / 2.0 - (node.y() + node.height() / 2.0) * zoom;
+				});
+			}
+		};
+		var keys = Internal.getKeyMappings();
+		var commands = new InputCommands();
+		commands.add("Focus Tree Search", keys.getFocusSearch(), () -> searchBox != null, () -> {
+			searchInput.focus();
+			searchBox.moveCursorToEnd();
+			searchBox.setHighlightPos(0);
+		});
+		GuiInputScene scene = new GuiInputScene(new GuiKeyboardFocus(),
+			InteractiveTooltipController.INSTANCE.createInputArea(),
+			InputArea.builder("Recipe tree candidates", candidateLayer).controls(candidateLayer).blockUnhandledMouseInput().build(),
+			InputArea.builder("Recipe tree search", searchInput).controls(searchInput).build());
+		return new GuiInputController(scene, commands, searchInput, keys);
+	}
+
 	@Override
 	protected void init() {
+		characterSuppressionKey = null;
+		candidateInputs.screenChanged();
 		sidebarClicks.reset();
 		prepareBookmarkPanel();
 		var back = addRenderableWidget(new Button(5, 6, 20, 20, Component.literal("<"), button -> onClose(), narration -> narration.get()) {
@@ -176,7 +268,12 @@ public final class RecipeTreeScreen extends Screen {
 		searchBox.setMaxLength(128);
 		searchBox.setHint(Component.translatable("jei.tree.search"));
 		searchBox.setValue(searchText);
-		searchBox.setResponder(value -> { searchText = value; updateSearch(); });
+		searchBox.setResponder(value -> {
+			if (!searchText.equals(value)) {
+				searchText = value;
+				updateSearch();
+			}
+		});
 		refreshInventory = addRenderableWidget(new Button(width - 48, TOP + 2, 20, 20, Component.literal("\u21bb"), button -> {
 			updateInventory();
 			refreshSummary(bookmarks.getRecipeChainTooltipInputs(groupId), bookmarks.getRecipeChainDetails(groupId));
@@ -285,13 +382,18 @@ public final class RecipeTreeScreen extends Screen {
 	}
 
 	private void updateSearch() {
-		if (tree == null || searchText.isBlank()) {
+		if (tree == null)
+			return;
+		if (searchText.isBlank()) {
+			tree.clearSearch();
 			return;
 		}
-		String query = searchText.strip().toLowerCase(Locale.ROOT);
+		var config = Internal.getClientConfigs().getIngredientFilterConfig();
+		int flags = config instanceof mezz.jei.common.config.IngredientFilterConfig nativeConfig ? nativeConfig.pinyinFlags() : 0;
+		var matches = RecipeTreeSearch.compile(searchText, flags);
 		tree.search(input -> {
 			var stack = stacks.get(input.index());
-			return stack != null && stack.searchName.contains(query);
+			return stack != null && matches.test(stack.searchName);
 		});
 	}
 
@@ -480,6 +582,9 @@ public final class RecipeTreeScreen extends Screen {
 
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+		var hoveredNode = dragging || isDragging() || (bookmarkPanel != null && bookmarkPanel.isDraggingScrollbar()) ||
+			InteractiveTooltipController.INSTANCE.containsMouse(mouseX, mouseY) || candidateLayer.containsMouse(mouseX, mouseY)
+				? null : nodeAt(mouseX, mouseY).orElse(null);
 		graphics.fill(0, 0, width, height, 0xB3000000);
 		graphics.enableScissor(viewportLeft(), TOP, viewportRight(), height);
 		graphics.pose().pushPose();
@@ -491,7 +596,7 @@ public final class RecipeTreeScreen extends Screen {
 			}
 			for (var node : tree.nodes()) {
 				if (visible(node)) {
-					drawNode(graphics, node);
+					drawNode(graphics, node, node == hoveredNode && isOverExpandToggle(node, mouseX, mouseY));
 				}
 			}
 		}
@@ -535,8 +640,8 @@ public final class RecipeTreeScreen extends Screen {
 			} else {
 				graphics.renderTooltip(font, sidebarHovered.title(), mouseX, mouseY);
 			}
-		} else if (mouseY >= TOP && mouseX < viewportRight()) {
-			drawHoveredTooltip(graphics, mouseX, mouseY);
+		} else if (hoveredNode != null) {
+			drawHoveredTooltip(graphics, hoveredNode, mouseX, mouseY);
 		}
 	}
 
@@ -565,7 +670,7 @@ public final class RecipeTreeScreen extends Screen {
 		graphics.vLine(x2, middle, y2, 0xFF78998B);
 	}
 
-	private void drawNode(GuiGraphics graphics, RecipeTreeLayout.Node node) {
+	private void drawNode(GuiGraphics graphics, RecipeTreeLayout.Node node, boolean toggleHovered) {
 		int x = (int) node.x(), y = (int) node.y();
 		graphics.fill(x, y, x + RecipeTreeLayout.WIDTH, y + node.height(), node.recipe() ? 0x66000000 : 0xFF323435);
 		drawOutline(graphics, x, y, RecipeTreeLayout.WIDTH, node.height(), node == selected ? 0xFFE4C86C : node.recipe() ? 0xFF719786 : 0xFF777C7A);
@@ -585,7 +690,7 @@ public final class RecipeTreeScreen extends Screen {
 			graphics.drawString(font, "?", x + 12, y + 13, 0xFFAAAAAA);
 		}
 		if (node.expandable()) {
-			graphics.drawString(font, node.expanded() ? "-" : "+", x + RecipeTreeLayout.WIDTH - 8, y + 1, 0xFFE4C86C, false);
+			graphics.drawString(font, node.expanded() ? "-" : "+", x + RecipeTreeLayout.WIDTH - 8, y + 1, toggleHovered ? 0xFFFFFFFF : 0xFFE4C86C, false);
 		}
 		if (!searchText.isBlank() && !tree.matchesSearch(node)) {
 			graphics.pose().pushPose();
@@ -602,23 +707,24 @@ public final class RecipeTreeScreen extends Screen {
 		return tree.nodeAt((x - panX) / zoom, (y - panY) / zoom);
 	}
 
-	private void drawHoveredTooltip(GuiGraphics graphics, int x, int y) {
-		nodeAt(x, y).ifPresent(node -> {
-			double localX = (x - panX) / zoom - node.x(), localY = (y - panY) / zoom - node.y();
-			if (localX >= RecipeTreeLayout.WIDTH - 10 && localY < 11 && node.expandable()) {
-				graphics.renderTooltip(font, Component.translatable(node.expanded() ? "jei.tree.collapse" : "jei.tree.expand"), x, y);
-			} else if (localX < 11 && localY < 11 && node.recipe()) {
-				Machine machine = machines.get(node.target().metadata().recipeTypeUid());
-				if (machine != null) {
-					graphics.renderTooltip(font, machine.title(), x, y);
-				}
-			} else {
-				StackView<?> stack = nodeStack(node);
-				if (stack != null) {
-					stack.tooltip(graphics, x, y);
-				}
+	private boolean isOverExpandToggle(RecipeTreeLayout.Node node, double x, double y) {
+		return RecipeTreeInput.isOverExpandToggle(node.expandable(), (x - panX) / zoom - node.x(), (y - panY) / zoom - node.y());
+	}
+
+	private void drawHoveredTooltip(GuiGraphics graphics, RecipeTreeLayout.Node node, int x, int y) {
+		if (isOverExpandToggle(node, x, y)) {
+			graphics.renderTooltip(font, Component.translatable(node.expanded() ? "jei.tree.collapse" : "jei.tree.expand"), x, y);
+		} else if ((x - panX) / zoom - node.x() < 11 && (y - panY) / zoom - node.y() < 11 && node.recipe()) {
+			Machine machine = machines.get(node.target().metadata().recipeTypeUid());
+			if (machine != null) {
+				graphics.renderTooltip(font, machine.title(), x, y);
 			}
-		});
+		} else {
+			StackView<?> stack = nodeStack(node);
+			if (stack != null) {
+				stack.tooltip(graphics, x, y);
+			}
+		}
 	}
 
 	private void select(RecipeTreeLayout.Node node) {
@@ -699,6 +805,7 @@ public final class RecipeTreeScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(double x, double y, int button) {
+		characterSuppressionKey = null;
 		sidebarClicks.reset();
 		if (handleCandidateClick(x, y, button, InputPhase.PRESS)) {
 			return true;
@@ -734,7 +841,7 @@ public final class RecipeTreeScreen extends Screen {
 		}
 		var node = nodeAt(x, y);
 		if (node.isPresent()) {
-			var action = RecipeTreeInput.click(button, hasShiftDown()).orElseThrow();
+			var action = RecipeTreeInput.click(button, hasShiftDown(), isOverExpandToggle(node.get(), x, y)).orElseThrow();
 			if (action == RecipeTreeInput.SELECT) {
 				select(node.get());
 				panX = Math.min(panX, viewportRight() - 8 - (node.get().x() + RecipeTreeLayout.WIDTH) * zoom);
@@ -762,8 +869,7 @@ public final class RecipeTreeScreen extends Screen {
 	@Override
 	public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
 		sidebarClicks.move(x, y);
-		if (candidateInteraction != null) {
-			candidateInteraction.drag(x, y, InputConstants.Type.MOUSE.getOrCreate(button), dx, dy);
+		if (candidateInputs.mouseDragged(this, x, y, InputConstants.Type.MOUSE.getOrCreate(button), dx, dy)) {
 			return true;
 		}
 		if (button == 0 && showBookmarks && bookmarkPanel != null && bookmarkPanel.dragScrollbar(y)) {
@@ -800,7 +906,7 @@ public final class RecipeTreeScreen extends Screen {
 	@Override
 	public boolean mouseScrolled(double x, double y, double vertical) {
 		sidebarClicks.cancel();
-		if (candidateInputs.scroll(x, y, 0, vertical)) {
+		if (candidateInputs.mouseScrolled(x, y, 0, vertical)) {
 			return true;
 		}
 		if (y < TOP) {
@@ -833,31 +939,22 @@ public final class RecipeTreeScreen extends Screen {
 	public boolean isPauseScreen() { return false; }
 
 	private boolean handleCandidateClick(double x, double y, int button, InputPhase phase) {
-		return UserInput.fromVanilla(x, y, button, phase).map(input -> {
-				if (phase == InputPhase.PRESS) {
-					if (candidateInteraction != null) {
-						candidateInteraction.cancel();
-					}
-					candidateInteraction = candidateInputs.beginInput(this, input, Internal.getKeyMappings()).orElse(null);
-					return candidateInteraction != null;
-				}
-				IInputInteraction interaction = candidateInteraction;
-				candidateInteraction = null;
-				if (interaction == null) {
-					return false;
-				}
-				interaction.complete(input);
-				return true;
-			})
+		return UserInput.fromVanilla(x, y, button, phase)
+			.map(input -> phase == InputPhase.PRESS ? candidateInputs.mousePressed(this, input) : candidateInputs.mouseReleased(this, input))
 			.orElse(false);
 	}
 
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		UserInput input = UserInput.fromVanilla(keyCode, scanCode, modifiers);
+		var interaction = candidateInputs.keyPressed(this, input);
+		characterSuppressionKey = interaction.filter(IInputInteraction::consumesCharacters).map(ignored -> input.getKey()).orElse(null);
+		if (interaction.isPresent()) {
+			return true;
+		}
 		if (searchBox != null && searchBox.isFocused()) {
 			return super.keyPressed(keyCode, scanCode, modifiers);
 		}
-		UserInput input = UserInput.fromVanilla(keyCode, scanCode, modifiers);
 		var action = RecipeTreeInput.key(input, Internal.getKeyMappings());
 		if (action.isEmpty()) {
 			return super.keyPressed(keyCode, scanCode, modifiers);
@@ -879,6 +976,19 @@ public final class RecipeTreeScreen extends Screen {
 			showIngredient(ingredient.get(), action.get());
 		}
 		return true;
+	}
+
+	@Override
+	public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
+		if (InputConstants.getKey(keyCode, scanCode).equals(characterSuppressionKey)) {
+			characterSuppressionKey = null;
+		}
+		return super.keyReleased(keyCode, scanCode, modifiers);
+	}
+
+	@Override
+	public boolean charTyped(char codePoint, int modifiers) {
+		return characterSuppressionKey != null || candidateInputs.charTyped(codePoint, modifiers) || super.charTyped(codePoint, modifiers);
 	}
 
 	private void showIngredient(ITypedIngredient<?> ingredient, RecipeTreeInput action) {
@@ -915,11 +1025,7 @@ public final class RecipeTreeScreen extends Screen {
 	@Override
 	public void removed() {
 		sidebarClicks.reset();
-		if (candidateInteraction != null) {
-			candidateInteraction.cancel();
-			candidateInteraction = null;
-		}
-		candidateInputs.resetInput();
+		candidateInputs.screenChanged();
 		cacheViewState();
 		super.removed();
 	}

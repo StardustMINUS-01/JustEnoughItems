@@ -1,5 +1,6 @@
 package mezz.jei.gui.recipes.filtering;
 
+import mezz.jei.gui.elements.PopupMenuRenderer;
 import com.mojang.blaze3d.platform.InputConstants;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import mezz.jei.common.input.IInternalKeyMappings;
@@ -84,6 +85,7 @@ public final class RecipeFilterMenu implements IGuiInputLayer {
 			graphics.drawString(Minecraft.getInstance().font, ">", main.x() + main.width() - 10, main.y() + 6, 0xFFFFFFFF);
 			graphics.drawString(Minecraft.getInstance().font, ">", main.x() + main.width() - 10, main.y() + ROW_HEIGHT + 6, 0xFFFFFFFF);
 			if (section >= 0) {
+				graphics.pose().translate(0, 0, 1);
 				List<Component> labels = section == 0 ? MODES.stream().map(mode -> Component.translatable("gui.jei.recipe_filter.mode." + mode.name().toLowerCase(java.util.Locale.ROOT))).map(Component.class::cast).toList() : java.util.Arrays.stream(RecipeSearchScope.values()).map(scope -> Component.translatable("gui.jei.recipe_filter.scope." + scope.name().toLowerCase(java.util.Locale.ROOT))).map(Component.class::cast).toList();
 				boolean[] selected = new boolean[5];
 				selected[section == 0 ? MODES.indexOf(settings.getMode()) : settings.getScope().ordinal()] = true;
@@ -95,15 +97,14 @@ public final class RecipeFilterMenu implements IGuiInputLayer {
 
 	private static void drawRows(GuiGraphics graphics, ImmutableRect2i area, List<Component> labels, boolean[] selected, int mouseX, int mouseY) {
 		var font = Minecraft.getInstance().font;
-		graphics.fill(area.x(), area.y(), area.x() + area.width(), area.y() + area.height(), 0xFF242424);
 		for (int i = 0; i < labels.size(); i++) {
 			int y = area.y() + i * ROW_HEIGHT;
-			if (area.contains(mouseX, mouseY) && mouseY >= y && mouseY < y + ROW_HEIGHT)
-				graphics.fill(area.x(), y, area.x() + area.width(), y + ROW_HEIGHT, 0xFF505050);
+			PopupMenuRenderer.drawRow(graphics, area, y, ROW_HEIGHT, area.contains(mouseX, mouseY) && mouseY >= y && mouseY < y + ROW_HEIGHT);
 			if (selected[i])
 				graphics.drawString(font, "\u2713", area.x() + 4, y + 6, 0xFF99DD99);
 			graphics.drawString(font, font.plainSubstrByWidth(labels.get(i).getString(), area.width() - 20), area.x() + 15, y + 6, 0xFFFFFFFF);
 		}
+		PopupMenuRenderer.drawBorder(graphics, area);
 	}
 
 	@Override

@@ -1,6 +1,10 @@
 package mezz.jei.gui.recipes.filtering;
 
 import mezz.jei.gui.input.GuiTextFieldFilter;
+import mezz.jei.common.config.IClientConfig;
+import mezz.jei.gui.input.focus.GuiKeyboardFocus;
+import mezz.jei.gui.search.ISearchCompletionProvider;
+import java.util.function.BooleanSupplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -9,28 +13,9 @@ public final class RecipeSearchTextField extends GuiTextFieldFilter {
 	private static final int PLACEHOLDER_COLOR = 0xFF666666;
 	private final Component placeholder;
 
-	public RecipeSearchTextField() {
-		this(Component.translatable("gui.jei.recipe_filter.search"));
-	}
-
-	private RecipeSearchTextField(Component placeholder) {
-		super(() -> false, mezz.jei.common.Internal.getClientConfigs().getClientConfig(), new mezz.jei.gui.search.ISearchCompletionProvider() {
-			@Override
-			public long getCompletionRevision() {
-				return 0;
-			}
-
-			@Override
-			public java.util.Collection<mezz.jei.common.search.PrefixInfo<mezz.jei.gui.ingredients.IListElementInfo<?>, mezz.jei.gui.ingredients.IListElement<?>>> getAllPrefixInfos() {
-				return java.util.List.of();
-			}
-
-			@Override
-			public java.util.Collection<mezz.jei.gui.ingredients.IListElementInfo<?>> getAllElementInfos() {
-				return java.util.List.of();
-			}
-		}, new mezz.jei.gui.input.focus.GuiKeyboardFocus());
-		this.placeholder = placeholder;
+	public RecipeSearchTextField(IClientConfig clientConfig, GuiKeyboardFocus keyboardFocus, ISearchCompletionProvider completions, BooleanSupplier noResults) {
+		super(noResults, clientConfig, completions, keyboardFocus, Component.translatable("gui.jei.recipe_filter.search"), true);
+		this.placeholder = getMessage();
 		setTextColor(0xFFFFFFFF);
 	}
 

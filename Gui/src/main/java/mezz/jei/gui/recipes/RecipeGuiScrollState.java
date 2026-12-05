@@ -27,6 +27,14 @@ public final class RecipeGuiScrollState {
 		setScrollY((double) (recipeIndex / columns) * rowHeight);
 	}
 
+	public double getRecipeAnchor() {
+		return scrollY / rowHeight * columns;
+	}
+
+	public void scrollToRecipeAnchor(double anchor) {
+		setScrollY(anchor / columns * rowHeight);
+	}
+
 	public boolean scroll(double pixels) {
 		return setScrollY(scrollY + pixels);
 	}

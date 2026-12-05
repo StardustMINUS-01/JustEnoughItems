@@ -9,8 +9,12 @@ import java.util.Optional;
 public enum RecipeTreeInput {
 	SELECT, TOGGLE, SHOW_RECIPE, SHOW_USES, BOOKMARK;
 
-	public static Optional<RecipeTreeInput> click(int button, boolean shift) {
-		return button == GLFW.GLFW_MOUSE_BUTTON_LEFT ? Optional.of(shift ? TOGGLE : SELECT) : Optional.empty();
+	public static boolean isOverExpandToggle(boolean expandable, double localX, double localY) {
+		return expandable && localX >= RecipeTreeLayout.WIDTH - 10 && localX < RecipeTreeLayout.WIDTH && localY >= 0 && localY < 11;
+	}
+
+	public static Optional<RecipeTreeInput> click(int button, boolean shift, boolean overToggle) {
+		return button == GLFW.GLFW_MOUSE_BUTTON_LEFT ? Optional.of(shift || overToggle ? TOGGLE : SELECT) : Optional.empty();
 	}
 
 	public static Optional<RecipeTreeInput> key(UserInput input, IInternalKeyMappings keys) {

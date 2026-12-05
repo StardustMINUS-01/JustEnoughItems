@@ -10,6 +10,7 @@ import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.ingredients.subtypes.ISubtypeManager;
 import mezz.jei.api.ingredients.subtypes.UidContext;
 import mezz.jei.common.Internal;
+import mezz.jei.common.ingredients.IItemUidHelperInternal;
 import mezz.jei.common.config.IClientConfig;
 import mezz.jei.common.config.IClientConfigs;
 import mezz.jei.common.platform.IPlatformItemStackHelper;
@@ -34,7 +35,7 @@ import java.util.Collection;
 import java.util.Optional;
 import java.util.stream.Stream;
 
-public class ItemStackHelper implements IIngredientHelper<ItemStack> {
+public class ItemStackHelper implements IIngredientHelper<ItemStack>, IItemUidHelperInternal {
 	private final ISubtypeManager subtypeManager;
 	private final StackHelper stackHelper;
 	private final IColorHelper colorHelper;
@@ -77,6 +78,11 @@ public class ItemStackHelper implements IIngredientHelper<ItemStack> {
 		ErrorUtil.checkNotNull(ingredient, "ingredient");
 		ErrorUtil.checkNotNull(context, "context");
 		return stackHelper.getUidForStack(ingredient, context);
+	}
+
+	@Override
+	public final boolean canUseItemAsUid(ItemStack stack) {
+		return getClass() == ItemStackHelper.class && stackHelper.getClass() == StackHelper.class && !hasSubtypes(stack);
 	}
 
 	@Override

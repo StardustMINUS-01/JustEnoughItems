@@ -83,11 +83,18 @@ public final class BookmarkJsonSerializer {
 				json.addProperty("title", chapter.title());
 				json.addProperty("page", chapter.page());
 				json.addProperty("active", chapter.active());
+				if (chapter.favorites()) {
+					json.addProperty("favorites", true);
+					json.addProperty("favoritesMigrated", chapter.favoritesMigrated());
+				}
 				elements.add(json);
 			} else if (entry.group() != null) {
 				elements.add(serializeGroup(entry.group()));
 			} else if (entry.bookmark() != null && entry.metadata() != null) {
-				elements.add(serializeBookmark(entry.bookmark(), entry.metadata(), ingredientManager));
+				var json = serializeBookmark(entry.bookmark(), entry.metadata(), ingredientManager);
+				if (entry.favorite() != null)
+					json.add("favorite", FavoriteRecipeJsonSerializer.serializeEntry(entry.favorite()));
+				elements.add(json);
 			}
 		}
 		return List.copyOf(elements);
@@ -214,7 +221,7 @@ public final class BookmarkJsonSerializer {
 		return json;
 	}
 
-	public static void deserialize(
+	public static boolean deserialize(
 		List<JsonElement> elements,
 		BookmarkList bookmarkList,
 		@Nullable RecipeBookmarkSerializer recipeBookmarkSerializer,
@@ -231,11 +238,14 @@ public final class BookmarkJsonSerializer {
 				switch (type) {
 					case TYPE_CHAPTER -> entries.add(BookmarkConfigEntry.chapter(new BookmarkChapter(
 						json.get("id").getAsInt(), json.get("title").getAsString(),
-						Math.max(0, json.get("page").getAsInt()), json.get("active").getAsBoolean()
+						Math.max(0, json.get("page").getAsInt()), json.get("active").getAsBoolean(),
+						json.has("favorites") && json.get("favorites").getAsBoolean(),
+						json.has("favoritesMigrated") && json.get("favoritesMigrated").getAsBoolean()
 					)));
 					case TYPE_GROUP -> deserializeGroup(json).ifPresent(group -> entries.add(BookmarkConfigEntry.group(group)));
 					case TYPE_RECIPE, TYPE_ITEM -> deserializeEntry(json, recipeBookmarkSerializer, ingredientManager)
-						.ifPresent(entry -> entries.add(BookmarkConfigEntry.bookmark(entry.bookmark(), entry.metadata())));
+						.ifPresent(entry -> entries.add(BookmarkConfigEntry.bookmark(entry.bookmark(), entry.metadata()).withFavorite(
+							json.has("favorite") ? FavoriteRecipeJsonSerializer.deserializeEntry(json.get("favorite")).orElseThrow() : null)));
 					default -> LOGGER.error("Failed to load unknown bookmark type from json:\n{}", element);
 				}
 			} catch (RuntimeException e) {
@@ -243,6 +253,7 @@ public final class BookmarkJsonSerializer {
 			}
 		}
 		bookmarkList.loadChapters(entries);
+		return entries.size() == elements.size();
 	}
 
 	private static void addEntry(BookmarkList bookmarkList, BookmarkEntry entry) {

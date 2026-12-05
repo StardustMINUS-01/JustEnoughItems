@@ -1,8 +1,5 @@
 package mezz.jei.gui.search;
 
-import mezz.jei.common.search.LimitedStringStorage;
-import mezz.jei.common.search.LuceneSearchStorage;
-import java.util.function.Consumer;
 import mezz.jei.api.ingredients.IIngredientHelper;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.ingredients.subtypes.UidContext;
@@ -27,6 +24,8 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
+import mezz.jei.common.search.LimitedStringStorage;
 
 public class ElementSearch implements IElementSearch {
 	private static final Logger LOGGER = LogManager.getLogger();
@@ -198,9 +197,7 @@ public class ElementSearch implements IElementSearch {
 	}
 
 	private static void collectSearchResults(ISearchStorage<IListElement<?>> storage, String token, Consumer<IListElement<?>> consumer) {
-		if (storage.getClass() == LuceneSearchStorage.class && storage instanceof LuceneSearchStorage<IListElement<?>> lucene) {
-			lucene.collectSearchResults(token, consumer);
-		} else if (storage.getClass() == LimitedStringStorage.class && storage instanceof LimitedStringStorage<IListElement<?>> limited) {
+		if (storage.getClass() == LimitedStringStorage.class && storage instanceof LimitedStringStorage<IListElement<?>> limited) {
 			limited.collectSearchResults(token, consumer);
 		} else {
 			storage.getSearchResults(token, values -> values.forEach(consumer));
@@ -250,8 +247,11 @@ public class ElementSearch implements IElementSearch {
 		this.prefixedSearchables.forEach((prefixInfo, value) -> {
 			if (prefixInfo.getMode() != SearchMode.DISABLED) {
 				ISearchStorage<IListElement<?>> storage = value.getSearchStorage();
-				LOGGER.info("ElementSearch {} Storage Stats: {}", prefixInfo, storage.statistics());
+				logStatistics(prefixInfo, storage.statistics());
 			}
 		});
+	}
+	static void logStatistics(PrefixInfo<?, ?> prefix, String statistics) {
+		LOGGER.info("ElementSearch {} Storage Stats: {}", prefix, statistics);
 	}
 }

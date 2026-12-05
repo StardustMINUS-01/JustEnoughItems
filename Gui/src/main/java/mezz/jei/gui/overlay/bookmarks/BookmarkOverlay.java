@@ -1,13 +1,14 @@
 package mezz.jei.gui.overlay.bookmarks;
 
 import mezz.jei.common.input.UserInput;
+import java.util.Map;
+import java.util.HashMap;
 import mezz.jei.api.gui.handlers.IGuiProperties;
 import mezz.jei.api.gui.placement.VerticalAlignment;
 import mezz.jei.api.ingredients.IIngredientType;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.runtime.IBookmarkOverlay;
 import mezz.jei.api.runtime.IScreenHelper;
-import mezz.jei.common.config.DebugConfig;
 import mezz.jei.common.config.IClientConfig;
 import mezz.jei.common.config.IClientToggleState;
 import mezz.jei.common.config.IIngredientGridConfig;
@@ -32,13 +33,9 @@ import mezz.jei.gui.bookmarks.IBookmark;
 import mezz.jei.gui.bookmarks.hotkeys.BookmarkHotkeyAction;
 import mezz.jei.gui.bookmarks.hotkeys.BookmarkHotkeyRouter;
 import mezz.jei.gui.elements.IconButton;
-import mezz.jei.gui.favorites.FavoriteRecipeElement;
-import mezz.jei.gui.favorites.FavoriteRecipePanelState;
-import mezz.jei.gui.favorites.FavoriteRecipeStore;
 import mezz.jei.gui.input.DragSource;
 import mezz.jei.gui.input.IClickableIngredientInternal;
 import mezz.jei.gui.input.IDraggableIngredientInternal;
-import mezz.jei.gui.input.FocusedRecipe;
 import mezz.jei.gui.input.FocusedRecipeCandidate;
 import mezz.jei.gui.input.IPaged;
 import mezz.jei.gui.input.IRecipeFocusSource;
@@ -68,10 +65,8 @@ import mezz.jei.gui.overlay.ingredients.IngredientGridBackgroundRenderer;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -89,7 +84,6 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 	private static final int GROUP_PANEL_HOVER_COLOR = 0x66555555;
 	private static final int GROUP_NONE_COLOR = 0xFF666666;
 	private static final int GROUP_CHAIN_COLOR = 0xFF4FA3FF;
-	private static final int FAVORITE_RECIPE_ROW_COLOR = 0x6645DA75;
 	private static final int GROUP_PLACEHOLDER_COLOR = 0x66222222;
 
 	public record LayoutAreas(
@@ -136,24 +130,19 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 	private final BookmarkDragManager bookmarkDragManager;
 	private @Nullable GroupPanelDrag groupPanelDrag;
 	private @Nullable BookmarkSortDragState sortDragState;
-	private @Nullable FavoriteRecipeSortDragState favoriteSortDragState;
 
 	// areas
 	private final GuiPropertiesCache<Screen> guiPropertiesCache;
 
 	// display elements
 	private final IngredientGridWithNavigation contents;
-	private final IngredientGridWithNavigation favoriteContents;
 	private final LookupHistoryOverlay lookupHistoryOverlay;
 	private final IngredientGridBackgroundRenderer backgroundRenderer;
 	private final IconButton bookmarkButton;
-	private final IconButton favoriteButton;
 	private final IconButton historyButton;
 
 	// data
 	private final BookmarkList bookmarkList;
-	private final FavoriteRecipeStore favoriteRecipes;
-	private final FavoriteRecipePanelState favoritePanelState;
 	private final IClientToggleState toggleState;
 	private final IClientConfig clientConfig;
 	private final IIngredientGridConfig bookmarkListConfig;
@@ -183,9 +172,6 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 		BookmarkList bookmarkList,
 		RecipeTransferService recipeTransferService,
 		IngredientGridWithNavigation contents,
-		FavoriteRecipeStore favoriteRecipes,
-		FavoriteRecipePanelState favoritePanelState,
-		IngredientGridWithNavigation favoriteContents,
 		LookupHistoryOverlay lookupHistoryOverlay,
 		IngredientGridBackgroundRenderer backgroundRenderer,
 		IClientToggleState toggleState,
@@ -193,11 +179,9 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 		IIngredientGridConfig bookmarkListConfig,
 		IScreenHelper screenHelper,
 		IInternalKeyMappings keyBindings,
-		ScrollStep scrollStep
+		@Nullable ScrollStep scrollStep
 	) {
 		this.bookmarkList = bookmarkList;
-		this.favoriteRecipes = favoriteRecipes;
-		this.favoritePanelState = favoritePanelState;
 		this.toggleState = toggleState;
 		this.clientConfig = clientConfig;
 		this.gridConfig = bookmarkListConfig;
@@ -209,7 +193,6 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 		this.contents = contents;
 		this.chapterNavigation = new BookmarkChapterNavigation(this);
 		contents.enableLeadingNavigationContent();
-		this.favoriteContents = favoriteContents;
 		this.lookupHistoryOverlay = lookupHistoryOverlay;
 		this.backgroundRenderer = backgroundRenderer;
 		this.guiPropertiesCache = new GuiPropertiesCache<>(
@@ -218,7 +201,6 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 		);
 		this.layout = new BookmarkOverlayLayout(bookmarkList, contents);
 		this.bookmarkButton = new IconButton(new BookmarkPanelButtonController(this, keyBindings));
-		this.favoriteButton = FavoriteRecipePanelButton.create(this, favoriteRecipes);
 		this.historyButton = new IconButton(new LookupHistoryButtonController(clientConfig));
 		this.bookmarkDragManager = new BookmarkDragManager(this);
 		this.previewTooltipController = new BookmarkPreviewTooltipController(this, recipeTransferService);
@@ -229,7 +211,6 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 			GROUP_PANEL_HOVER_COLOR,
 			GROUP_NONE_COLOR,
 			GROUP_CHAIN_COLOR,
-			FAVORITE_RECIPE_ROW_COLOR,
 			GROUP_PLACEHOLDER_COLOR
 		);
 		this.inputHandlers = new BookmarkOverlayInputHandlers(this);
@@ -237,15 +218,11 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 		contents.setExtraHoveredIngredientSource(() -> getGroupDropHoverIngredient(MouseUtil.getX(), MouseUtil.getY()));
 		bookmarkList.addSourceListChangedListener(() -> {
 			layout.clearPanelSnapshot();
-			toggleState.setBookmarkEnabled(!bookmarkList.isEmpty() || bookmarkList.getChapters().size() > 1);
+			toggleState.setBookmarkEnabled(bookmarkList.hasBookmarkContent());
 			markScreenPropertiesDirty();
 		});
-		lookupHistoryOverlay.getLookupHistory().addSourceListChangedListener(this::markScreenPropertiesDirty);
 
-		favoriteRecipes.addSourceListChangedListener(() -> {
-			favoritePanelState.updateFavoritePanelAvailability(!favoriteRecipes.isEmpty());
-			markScreenPropertiesDirty();
-		});
+		lookupHistoryOverlay.getLookupHistory().addSourceListChangedListener(this::markScreenPropertiesDirty);
 
 		Internal.registerRuntimeListenerRemoval(clientConfig.lookupHistoryEnabled().addListener(v -> markScreenPropertiesDirty()));
 		Internal.registerRuntimeListenerRemoval(clientConfig.maxLookupHistoryRows().addListener(v -> markScreenPropertiesDirty()));
@@ -254,103 +231,33 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 	}
 
 	public boolean isListDisplayed() {
-		if (!favoritePanelState.isBookmarkPanelVisible()) {
-			return false;
-		}
 		updateScreenPropertiesIfDirty();
 		return toggleState.isBookmarkOverlayEnabled() &&
 			guiPropertiesCache.hasValidScreen() &&
-			contents.hasRoom() &&
-			(!bookmarkList.isEmpty() || bookmarkList.getChapters().size() > 1);
+			contents.hasRoom();
 	}
 
-	public boolean isFavoritePanelDisplayed() {
-		boolean visible = favoritePanelState.isFavoritePanelVisible();
-		boolean validScreen = guiPropertiesCache.hasValidScreen();
-		boolean hasRoom = favoriteContents.hasRoom();
-		boolean notEmpty = !favoriteContents.isEmpty();
-		return visible && validScreen && hasRoom && notEmpty;
-	}
-
-	public boolean hasKeyboardFocus() {
-		return scrollStepField.isFocused();
-	}
-
-	public boolean onCharTyped(char codePoint, int modifiers) {
-		return scrollStepField.charTyped(codePoint, modifiers);
-	}
-
-	public boolean isFavoritePanelSelected() {
-		return favoritePanelState.isFavoritePanelVisible();
+	public boolean hasRoom() {
+		updateScreenPropertiesIfDirty();
+		return contents.hasRoom();
 	}
 
 	public boolean hasBookmarkPanelRoom() {
 		return contents.hasRoom();
 	}
 
-	public boolean hasFavoritePanelRoom() {
-		return favoriteContents.hasRoom();
-	}
-
 	public boolean toggleBookmarkPanel(boolean simulate) {
-		if (DebugConfig.isDebugModeEnabled()) {
-			LOGGER.info("[FavTree] toggleBookmarkPanel simulate={} listSize={} hasRoom={} isFavSelected={} isListDisplayed={} bookmarkEnabled={}",
-				simulate, bookmarkList.getBookmarks().size(), hasBookmarkPanelRoom(), isFavoritePanelSelected(), isListDisplayed(), toggleState.isBookmarkOverlayEnabled());
-		}
-		if ((bookmarkList.isEmpty() && bookmarkList.getChapters().size() <= 1) || !hasBookmarkPanelRoom()) {
-			if (DebugConfig.isDebugModeEnabled()) {
-				LOGGER.info("[FavTree] toggleBookmarkPanel REJECT listEmpty={} noRoom={}",
-					bookmarkList.isEmpty(), !hasBookmarkPanelRoom());
-			}
+		if (!hasBookmarkPanelRoom()) {
 			return false;
 		}
 		if (!simulate) {
-			if (isFavoritePanelSelected()) {
-				favoritePanelState.showBookmarkPanel();
-				toggleState.setBookmarkEnabled(true);
-			} else if (isListDisplayed()) {
-				toggleState.setBookmarkEnabled(false);
-			} else {
-				favoritePanelState.showBookmarkPanel();
-				toggleState.setBookmarkEnabled(true);
-			}
+			toggleState.setBookmarkEnabled(!isListDisplayed());
 		}
 		return true;
-	}
-
-	public boolean toggleFavoritePanel(boolean simulate) {
-		if (favoriteContents.isEmpty() || !hasFavoritePanelRoom()) {
-			return false;
-		}
-		if (!simulate) {
-			boolean wasFavoritePanelDisplayed = isFavoritePanelDisplayed();
-			favoritePanelState.handleFavoritePanelButtonClick(false);
-			if (wasFavoritePanelDisplayed) {
-				toggleState.setBookmarkEnabled(false);
-			}
-		}
-		return true;
-	}
-
-	public boolean cycleFavoritePanelDisplayMode(boolean simulate) {
-		if (!isFavoritePanelDisplayed()) {
-			return false;
-		}
-		if (!simulate) {
-			return favoritePanelState.handleFavoritePanelButtonClick(true);
-		}
-		return true;
-	}
-
-	public void showFavoritePanel() {
-		if (hasFavoritePanelRoom()) {
-			favoritePanelState.showFavoritePanel();
-		}
 	}
 
 	public void showBookmarkPanel() {
 		if (hasBookmarkPanelRoom()) {
-			favoritePanelState.showBookmarkPanel();
 			toggleState.setBookmarkEnabled(true);
 		}
 	}
@@ -363,8 +270,10 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 		layout.clearPanelSnapshot();
 		IGuiProperties guiProperties = this.guiPropertiesCache.getGuiProperties();
 		if (guiProperties == null) {
+			chapterNavigation.resetInput();
+			dragHandlers.stopSortDrag();
+			groupPanelDrag = null;
 			this.contents.close();
-			this.favoriteContents.close();
 			this.lookupHistoryOverlay.close();
 			return;
 		}
@@ -387,9 +296,6 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 		this.contents.updateBounds(contentsLayoutArea, layoutAreas.contentsBottomLimit(), guiExclusionAreas, mouseExclusionArea);
 		this.contents.updateLayout(false);
 
-		this.favoriteContents.updateBounds(contentsLayoutArea, layoutAreas.contentsBottomLimit(), guiExclusionAreas, mouseExclusionArea);
-		this.favoriteContents.updateLayout(false);
-
 		layoutAreas.historyArea().ifPresent(area -> {
 			this.lookupHistoryOverlay.updateBounds(area, guiExclusionAreas, mouseExclusionArea);
 			this.lookupHistoryOverlay.updateLayout();
@@ -399,35 +305,30 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 		});
 
 		ImmutableRect2i insetDisplayArea = displayArea.insetBy(BORDER_MARGIN);
-		if (insetDisplayArea.getWidth() < BUTTON_ROW_WIDTH || insetDisplayArea.getHeight() < BUTTON_SIZE) {
-			this.bookmarkButton.updateBounds(ImmutableRect2i.EMPTY);
-			this.historyButton.updateBounds(ImmutableRect2i.EMPTY);
-		} else if (contents.hasRoom() && this.contents.getBackgroundArea().getWidth() >= BUTTON_ROW_WIDTH) {
+		if (insetDisplayArea.width() < BUTTON_ROW_WIDTH || insetDisplayArea.height() < BUTTON_SIZE) {
+			bookmarkButton.updateBounds(ImmutableRect2i.EMPTY);
+			historyButton.updateBounds(ImmutableRect2i.EMPTY);
+		} else if (contents.hasRoom() && contents.getBackgroundArea().width() >= BUTTON_ROW_WIDTH) {
 			ImmutableRect2i contentsArea = this.contents.getBackgroundArea();
 			ImmutableRect2i bookmarkButtonArea = insetDisplayArea
 				.matchWidthAndX(contentsArea)
 				.keepBottom(BUTTON_SIZE)
 				.keepLeft(BUTTON_SIZE);
 			this.bookmarkButton.updateBounds(bookmarkButtonArea);
-			ImmutableRect2i favoriteButtonArea = calculateFavoritePanelButtonArea(bookmarkButtonArea);
-			this.favoriteButton.updateBounds(favoriteButtonArea);
-			ImmutableRect2i historyButtonArea = calculateHistoryButtonArea(favoriteButtonArea);
+			ImmutableRect2i historyButtonArea = calculateHistoryButtonArea(bookmarkButtonArea);
 			this.historyButton.updateBounds(historyButtonArea);
 		} else {
 			ImmutableRect2i bookmarkButtonArea = insetDisplayArea
 				.keepBottom(BUTTON_SIZE)
 				.keepLeft(BUTTON_SIZE);
 			this.bookmarkButton.updateBounds(bookmarkButtonArea);
-			ImmutableRect2i favoriteButtonArea = calculateFavoritePanelButtonArea(bookmarkButtonArea);
-			this.favoriteButton.updateBounds(favoriteButtonArea);
-			ImmutableRect2i historyButtonArea = calculateHistoryButtonArea(favoriteButtonArea);
+			ImmutableRect2i historyButtonArea = calculateHistoryButtonArea(bookmarkButtonArea);
 			this.historyButton.updateBounds(historyButtonArea);
 		}
 	}
 
-	public boolean hasRoom() {
-		updateScreenPropertiesIfDirty();
-		return contents.hasRoom();
+	private void updatePanelButtonBounds(ImmutableRect2i bookmarkButtonArea) {
+		historyButton.updateBounds(calculateHistoryButtonArea(bookmarkButtonArea));
 	}
 
 	private void markScreenPropertiesDirty() {
@@ -451,16 +352,31 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 		}
 	}
 
-	public static ImmutableRect2i calculateFavoritePanelButtonArea(ImmutableRect2i bookmarkButtonArea) {
+	public static ImmutableRect2i calculateHistoryButtonArea(ImmutableRect2i bookmarkButtonArea) {
 		return bookmarkButtonArea.moveRight(BUTTON_SIZE + INNER_PADDING);
 	}
 
-	public static ImmutableRect2i calculateHistoryButtonArea(ImmutableRect2i favoriteButtonArea) {
-		return favoriteButtonArea.moveRight(BUTTON_SIZE + INNER_PADDING);
+	static Set<ImmutableRect2i> filterContentExclusionAreas(
+		ImmutableRect2i area,
+		Set<ImmutableRect2i> guiExclusionAreas
+	) {
+		Set<ImmutableRect2i> filteredExclusionAreas = null;
+		for (ImmutableRect2i exclusion : guiExclusionAreas) {
+			if (exclusion.getY() + exclusion.getHeight() <= area.getY()) {
+				if (filteredExclusionAreas == null) {
+					filteredExclusionAreas = new HashSet<>(guiExclusionAreas);
+				}
+				filteredExclusionAreas.remove(exclusion);
+			}
+		}
+		return filteredExclusionAreas == null ? guiExclusionAreas : filteredExclusionAreas;
 	}
 
-	public ScrollStep getScrollStep() {
-		return scrollStep;
+	static @Nullable ImmutablePoint2i filterContentMouseExclusionPoint(
+		ImmutableRect2i area,
+		@Nullable ImmutablePoint2i mouseExclusionPoint
+	) {
+		return mouseExclusionPoint == null || mouseExclusionPoint.y() < area.y() ? null : mouseExclusionPoint;
 	}
 
 	/**
@@ -560,9 +476,6 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 				this.lookupHistoryOverlay.getSlotBackgroundArea()
 			));
 		}
-		if (isFavoritePanelDisplayed() && favoriteContents.isBackgroundEnabled()) {
-			backgroundPanels.add(new IngredientGridBackgroundRenderer.Panel(favoriteContents.getBackgroundArea(), favoriteContents.getSlotBackgroundArea()));
-		}
 		this.backgroundRenderer.draw(
 			guiGraphics,
 			backgroundPanels,
@@ -590,27 +503,21 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 				groupPanelDrag.drawPreview(guiGraphics, mouseX, mouseY);
 			}
 		}
-		if (isFavoritePanelDisplayed()) {
-			dragHandlers.updateFavoriteSortDrag(mouseX, mouseY);
-			this.favoriteContents.drawForeground(minecraft, guiGraphics, mouseX, mouseY, partialTicks);
-			if (favoriteSortDragState != null) {
-				favoriteSortDragState.drawTargetSlotOverlays(guiGraphics);
-				favoriteSortDragState.drawSourceSlotOverlays(guiGraphics);
-			}
-			renderer.drawFavoriteRecipeRowPanels(guiGraphics, mouseX, mouseY);
-		}
 		if (guiPropertiesCache.hasValidScreen() && toggleState.isOverlayEnabled()) {
 			this.lookupHistoryOverlay.draw(minecraft, guiGraphics, mouseX, mouseY, partialTicks);
 		}
 		if (this.guiPropertiesCache.hasValidScreen()) {
-			this.bookmarkButton.draw(guiGraphics, mouseX, mouseY, partialTicks);
-			this.favoriteButton.draw(guiGraphics, mouseX, mouseY, partialTicks);
-			this.historyButton.draw(guiGraphics, mouseX, mouseY, partialTicks);
+			boolean hoveredMenu = chapterNavigation.isMenuHovered(mouseX, mouseY);
+			int backgroundMouseX = hoveredMenu ? -1 : mouseX;
+			int backgroundMouseY = hoveredMenu ? -1 : mouseY;
+			this.bookmarkButton.draw(guiGraphics, backgroundMouseX, backgroundMouseY, partialTicks);
+			this.historyButton.draw(guiGraphics, backgroundMouseX, backgroundMouseY, partialTicks);
 			getScrollStepArea();
-			this.scrollStepField.renderWidget(guiGraphics, mouseX, mouseY, partialTicks);
+			this.scrollStepField.renderWidget(guiGraphics, backgroundMouseX, backgroundMouseY, partialTicks);
 		}
 	}
 
+	// Keep the bookmark and history button calls directly in the foreground and tooltip methods.
 	private void drawBookmarkGroupPanels(GuiGraphics guiGraphics, int mouseX, int mouseY) {
 		if (isSmoothScrolling()) {
 			ImmutableRect2i ingredientGridArea = this.contents.getIngredientGridArea();
@@ -679,32 +586,11 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 		}
 	}
 
-	public void drawDragPreviews(GuiGraphics graphics, int mouseX, int mouseY) {
-		boolean bookmarks = sortDragState != null && sortDragState.isActive() && isListDisplayed();
-		boolean favorites = favoriteSortDragState != null && favoriteSortDragState.isActive() && isFavoritePanelDisplayed();
-		if (!bookmarks && !favorites)
-			return;
-		// Drag previews are foreground content, not tooltips suppressed by menu hit testing.
-		graphics.pose().pushPose();
-		try {
-			graphics.pose().translate(0, 0, 400);
-			if (bookmarks) {
-				sortDragState.drawDraggedItems(graphics, mouseX, mouseY);
-				renderer.drawFloatingGroupPanel(graphics, sortDragState, mouseX, mouseY);
-			}
-			if (favorites) {
-				favoriteSortDragState.drawDraggedItems(graphics, mouseX, mouseY);
-				renderer.drawFloatingFavoriteRecipeRowPanel(graphics, favoriteSortDragState, mouseX, mouseY);
-			}
-		} finally {
-			graphics.pose().popPose();
-		}
-	}
-
 	public void drawTooltips(Minecraft minecraft, GuiGraphics guiGraphics, int mouseX, int mouseY) {
-		if (sortDragState != null && sortDragState.isActive() || favoriteSortDragState != null && favoriteSortDragState.isActive()) {
+		if (chapterNavigation.isMenuHovered(mouseX, mouseY))
 			return;
-		}
+		if (sortDragState != null && sortDragState.isActive())
+			return;
 		updateScreenPropertiesIfDirty();
 		if (!this.bookmarkDragManager.drawDraggedItem(guiGraphics, mouseX, mouseY)) {
 			if (isListDisplayed() && !previewTooltipController.isVisible()) {
@@ -713,19 +599,12 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 				}
 				this.contents.drawTooltips(minecraft, guiGraphics, mouseX, mouseY);
 			}
-			if (isFavoritePanelDisplayed()) {
-				if (renderer.drawFavoriteRecipeRowHotkeyTooltip(guiGraphics, mouseX, mouseY)) {
-					return;
-				}
-				this.favoriteContents.drawTooltips(minecraft, guiGraphics, mouseX, mouseY);
-			}
 			if (guiPropertiesCache.hasValidScreen() && toggleState.isOverlayEnabled()) {
 				this.lookupHistoryOverlay.drawTooltips(minecraft, guiGraphics, mouseX, mouseY);
 			}
 		}
 		if (this.guiPropertiesCache.hasValidScreen()) {
 			bookmarkButton.drawTooltips(guiGraphics, mouseX, mouseY);
-			favoriteButton.drawTooltips(guiGraphics, mouseX, mouseY);
 			historyButton.drawTooltips(guiGraphics, mouseX, mouseY);
 		}
 	}
@@ -736,14 +615,23 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 		if (isListDisplayed()) {
 			this.contents.tick();
 		}
-		if (isFavoritePanelDisplayed()) {
-			this.favoriteContents.tick();
-		}
 		if (guiPropertiesCache.hasValidScreen() && toggleState.isOverlayEnabled()) {
 			this.lookupHistoryOverlay.tick();
 		}
-		this.bookmarkButton.tick();
-		this.historyButton.tick();
+	}
+
+	public void drawDragPreviews(GuiGraphics graphics, int mouseX, int mouseY) {
+		if (sortDragState == null || !sortDragState.isActive() || !isListDisplayed())
+			return;
+		// Drag previews are foreground content, not tooltips suppressed by menu hit testing.
+		graphics.pose().pushPose();
+		try {
+			graphics.pose().translate(0, 0, 400);
+			sortDragState.drawDraggedItems(graphics, mouseX, mouseY);
+			renderer.drawFloatingGroupPanel(graphics, sortDragState, mouseX, mouseY);
+		} finally {
+			graphics.pose().popPose();
+		}
 	}
 
 	@Override
@@ -751,9 +639,6 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 		updateScreenPropertiesIfDirty();
 		if (isListDisplayed()) {
 			return Stream.concat(this.contents.getIngredientUnderMouse(mouseX, mouseY), this.lookupHistoryOverlay.getIngredientUnderMouse(mouseX, mouseY));
-		}
-		if (isFavoritePanelDisplayed()) {
-			return Stream.concat(this.favoriteContents.getIngredientUnderMouse(mouseX, mouseY), this.lookupHistoryOverlay.getIngredientUnderMouse(mouseX, mouseY));
 		}
 		if (this.lookupHistoryOverlay.isListDisplayed()) {
 			return this.lookupHistoryOverlay.getIngredientUnderMouse(mouseX, mouseY);
@@ -767,14 +652,16 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 		if (!this.guiPropertiesCache.hasValidScreen()) {
 			return false;
 		}
-		if (this.bookmarkButton.isMouseOver(mouseX, mouseY) || this.historyButton.isMouseOver(mouseX, mouseY) || this.favoriteButton.isMouseOver(mouseX, mouseY)) {
+		if (this.bookmarkButton.isMouseOver(mouseX, mouseY) || this.historyButton.isMouseOver(mouseX, mouseY)) {
 			return true;
 		}
-		if (isListDisplayed() && this.contents.containsMouse(mouseX, mouseY)) {
+		if (isListDisplayed() && this.contents.isMouseOver(mouseX, mouseY)) {
 			return true;
 		}
-		return (isFavoritePanelDisplayed() && this.favoriteContents.containsMouse(mouseX, mouseY)) ||
-			(toggleState.isOverlayEnabled() && this.lookupHistoryOverlay.containsMouse(mouseX, mouseY));
+		if (getScrollStepArea().contains(mouseX, mouseY)) {
+			return true;
+		}
+		return (toggleState.isOverlayEnabled() && this.lookupHistoryOverlay.containsMouse(mouseX, mouseY));
 	}
 
 	@Override
@@ -782,9 +669,6 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 		updateScreenPropertiesIfDirty();
 		if (isListDisplayed()) {
 			return Stream.concat(this.contents.getDraggableIngredientUnderMouse(mouseX, mouseY), this.lookupHistoryOverlay.getDraggableIngredientUnderMouse(mouseX, mouseY));
-		}
-		if (isFavoritePanelDisplayed()) {
-			return Stream.concat(this.favoriteContents.getDraggableIngredientUnderMouse(mouseX, mouseY), this.lookupHistoryOverlay.getDraggableIngredientUnderMouse(mouseX, mouseY));
 		}
 		if (this.lookupHistoryOverlay.isListDisplayed()) {
 			return this.lookupHistoryOverlay.getDraggableIngredientUnderMouse(mouseX, mouseY);
@@ -854,7 +738,6 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 	}
 
 	private void registerInputCommands(InputCommands commands, IInternalKeyMappings keys) {
-		favoriteContents.registerInputCommands(commands, keys, this::isFavoritePanelDisplayed);
 		contents.registerInputCommands(commands, keys, this::isListDisplayed);
 		lookupHistoryOverlay.registerInputCommands(commands, keys, this::isHistoryDisplayed);
 	}
@@ -865,39 +748,32 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 	}
 
 	private IInputTarget createInputHandler() {
-		return new InputGroup(
-			"BookmarkOverlay",
-			new Child(this::isListDisplayed, inputHandlers.new RecipeCollapseInputHandler()),
-			new Child(this::isListDisplayed, inputHandlers.new GroupInputHandler()),
-			new Child(this::isFavoritePanelDisplayed, inputHandlers.new FavoriteRecipeRowInputHandler()),
-			new Child(() -> !getScrollStepArea().isEmpty(), scrollStepInput),
-			new Child(this::isFavoritePanelDisplayed, favoriteContents.getResizeInputHandler()),
-			new Child(this::isFavoritePanelDisplayed, favoriteContents.createInputHandler()),
-			new Child(guiPropertiesCache::hasValidScreen, favoriteButton.createInputHandler()),
-			new Child(this::isHistoryDisplayed, lookupHistoryOverlay.getResizeInputHandler()),
-			new Child(this::isListDisplayed, contents.getResizeInputHandler()),
-			new Child(this::isListDisplayed, contents.createDeleteItemInputHandler()),
-			new Child(this::isListDisplayed, contents.createInputHandler()),
-			new Child(() -> true, bookmarkButton.createInputHandler()),
-			new Child(() -> true, historyButton.createInputHandler()),
-			new Child(this::isHistoryDisplayed, lookupHistoryOverlay.createInputHandler())
-		);
+		List<Child> children = new ArrayList<>();
+		children.add(new Child(this::isHistoryDisplayed, lookupHistoryOverlay.getResizeInputHandler()));
+		children.add(new Child(this::isListDisplayed, contents.getResizeInputHandler()));
+		children.add(new Child(this::isListDisplayed, inputHandlers.new RecipeCollapseInputHandler()));
+		children.add(new Child(guiPropertiesCache::hasValidScreen, inputHandlers.new GroupInputHandler()));
+		children.add(new Child(guiPropertiesCache::hasValidScreen, scrollStepInput));
+		children.add(new Child(this::isListDisplayed, contents.createDeleteItemInputHandler()));
+		children.add(new Child(this::isListDisplayed, contents.createInputHandler()));
+		children.add(new Child(guiPropertiesCache::hasValidScreen, bookmarkButton.createInputHandler()));
+		children.add(new Child(guiPropertiesCache::hasValidScreen, historyButton.createInputHandler()));
+		children.add(new Child(this::isHistoryDisplayed, lookupHistoryOverlay.createInputHandler()));
+		return new InputGroup("BookmarkOverlay", children.toArray(Child[]::new));
 	}
 
 	/** Returns whether a bookmark drag is pending or active. */
 	public boolean hasBookmarkDrag() {
-		return bookmarkDragManager.hasDrag() || sortDragState != null || favoriteSortDragState != null || groupPanelDrag != null;
+		return bookmarkDragManager.hasDrag() || sortDragState != null || groupPanelDrag != null;
 	}
 
 	private List<DragSource> createDragSources() {
-		return List.of(
-			new DragSource(this::isListDisplayed, dragHandlers::beginSortDrag),
-			new DragSource(this::isFavoritePanelDisplayed, dragHandlers::beginFavoriteSortDrag),
-			new DragSource(this::isFavoritePanelDisplayed, favoriteContents::beginDrag),
-			new DragSource(this::isListDisplayed, contents::beginDrag),
-			new DragSource(this::isHistoryDisplayed, lookupHistoryOverlay::beginDrag),
-			new DragSource(this::isListDisplayed, bookmarkDragManager::beginDrag)
-		);
+		List<DragSource> sources = new ArrayList<>();
+		sources.add(new DragSource(this::isListDisplayed, dragHandlers::beginSortDrag));
+		sources.add(new DragSource(() -> isListDisplayed() && groupPanelDrag == null, contents::beginDrag));
+		sources.add(new DragSource(this::isHistoryDisplayed, lookupHistoryOverlay::beginDrag));
+		sources.add(new DragSource(this::isListDisplayed, dragHandlers::beginPlainSortDrag));
+		return List.copyOf(sources);
 	}
 
 	public void drawOnForeground(GuiGraphics guiGraphics, int mouseX, int mouseY) {
@@ -908,9 +784,6 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 				this.contents.getUsableColumnsPerRow()
 			);
 			this.contents.drawOnForeground(guiGraphics, mouseX, mouseY);
-		}
-		if (isFavoritePanelDisplayed()) {
-			this.favoriteContents.drawOnForeground(guiGraphics, mouseX, mouseY);
 		}
 		this.lookupHistoryOverlay.drawOnForeground(guiGraphics, mouseX, mouseY);
 	}
@@ -939,12 +812,8 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 		return keyBindings;
 	}
 
-	FavoriteRecipeStore getFavoriteRecipes() {
-		return favoriteRecipes;
-	}
-
-	FavoriteRecipePanelState getFavoritePanelState() {
-		return favoritePanelState;
+	public ScrollStep getScrollStep() {
+		return scrollStep;
 	}
 
 	ScrollStepTextField getScrollStepField() {
@@ -983,20 +852,8 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 	}
 
 	@Nullable
-	FavoriteRecipeSortDragState getFavoriteSortDragState() {
-		return favoriteSortDragState;
-	}
-
-	void setFavoriteSortDragState(@Nullable FavoriteRecipeSortDragState favoriteSortDragState) {
-		this.favoriteSortDragState = favoriteSortDragState;
-	}
-
 	IngredientGridWithNavigation getContents() {
 		return contents;
-	}
-
-	IngredientGridWithNavigation getFavoriteContents() {
-		return favoriteContents;
 	}
 
 	BookmarkOverlayInputHandlers getInputHandlers() {
@@ -1019,12 +876,6 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 		return layout.getGroupPanelRowSlots();
 	}
 
-	record FavoriteRecipeRowPanelSlot(FocusedRecipe recipe, ImmutableRect2i area) {
-	}
-
-	record FavoriteRecipeElementPanelSlot(FavoriteRecipeElement<?> element, ImmutableRect2i area) {
-	}
-
 	public static boolean shouldStartGroupPanelDrag(BookmarkHotkeyAction action) {
 		return BookmarkOverlayInputHandlers.shouldStartGroupPanelDrag(action);
 	}
@@ -1044,24 +895,9 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 	}
 
 	public Optional<FocusedRecipeCandidate> getFocusedRecipeCandidateUnderMouse(double mouseX, double mouseY) {
-		if (isFavoritePanelDisplayed()) {
-			return getFavoriteRecipeUnderMouse(mouseX, mouseY)
-				.map(recipe -> new FocusedRecipeCandidate(recipe, false));
-		}
 		return getBookmarkUnderMouse(mouseX, mouseY)
 			.map(bookmarkList::getBookmarkMetadata)
 			.flatMap(FocusedRecipeCandidate::fromBookmarkMetadata);
-	}
-
-	private Optional<FocusedRecipe> getFavoriteRecipeUnderMouse(double mouseX, double mouseY) {
-		return this.favoriteContents.getSlots()
-			.filter(slot -> slot.getArea().contains(mouseX, mouseY))
-			.map(IngredientListSlot::getOptionalElement)
-			.flatMap(Optional::stream)
-			.filter(FavoriteRecipeElement.class::isInstance)
-			.map(FavoriteRecipeElement.class::cast)
-			.map(FavoriteRecipeElement::getFocusedRecipe)
-			.findFirst();
 	}
 
 	private Optional<Integer> getGroupIdUnderMouse(double mouseX, double mouseY) {
@@ -1124,56 +960,6 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 		}
 		return BookmarkPanelLayout.findRowUnderMouse(getGroupPanelRowSlots(), mouseX, mouseY, GROUP_PANEL_WIDTH)
 			.map(this::toGroupPanelSlot);
-	}
-
-	Optional<FavoriteRecipeRowPanelSlot> getFavoriteRecipeRowPanelSlotUnderMouse(double mouseX, double mouseY) {
-		return BookmarkPanelLayout.findRowUnderMouse(toFavoriteRecipeRowSlots(), mouseX, mouseY, GROUP_PANEL_WIDTH)
-			.map(slot -> new FavoriteRecipeRowPanelSlot(slot.item(), slot.area()));
-	}
-
-	Optional<FavoriteRecipeElementPanelSlot> getFavoriteRecipeElementSlotUnderMouse(double mouseX, double mouseY) {
-		return this.favoriteContents.getSlots()
-			.filter(slot -> slot.getArea().contains(mouseX, mouseY))
-			.map(slot -> slot.getOptionalElement()
-				.filter(FavoriteRecipeElement.class::isInstance)
-				.map(element -> new FavoriteRecipeElementPanelSlot((FavoriteRecipeElement<?>) element, slot.getArea())))
-			.flatMap(Optional::stream)
-			.findFirst();
-	}
-
-	List<BookmarkPanelLayout.PanelSlot<FavoriteRecipeElement<?>>> getFavoriteRecipeElementPanelSlots() {
-		return this.favoriteContents.getSlots()
-			.map(slot -> slot.getOptionalElement()
-				.filter(FavoriteRecipeElement.class::isInstance)
-				.map(element -> (FavoriteRecipeElement<?>) element)
-				.map(element -> new BookmarkPanelLayout.PanelSlot<FavoriteRecipeElement<?>>(
-					element,
-					element.getRecipeRowGroupId(),
-					slot.getArea(),
-					false
-				)))
-			.flatMap(Optional::stream)
-			.toList();
-	}
-
-	List<BookmarkPanelLayout.RowSlot<FocusedRecipe>> toFavoriteRecipeRowSlots() {
-		if (favoritePanelState.displayMode() != FavoriteRecipePanelState.DisplayMode.RECIPE_ROWS) {
-			return List.of();
-		}
-		List<BookmarkPanelLayout.PanelSlot<FocusedRecipe>> panelSlots = this.favoriteContents.getSlots()
-			.map(slot -> slot.getOptionalElement()
-				.filter(FavoriteRecipeElement.class::isInstance)
-				.map(FavoriteRecipeElement.class::cast)
-				.filter(FavoriteRecipeElement::isVisible)
-				.map(element -> new BookmarkPanelLayout.PanelSlot<>(
-					element.getFocusedRecipe(),
-					element.getRecipeRowGroupId(),
-					slot.getArea(),
-					false
-				)))
-			.flatMap(Optional::stream)
-			.toList();
-		return BookmarkPanelLayout.createRowSlots(panelSlots);
 	}
 
 	ImmutableRect2i getDefaultGroupControlArea() {
@@ -1361,9 +1147,6 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 	}
 
 	public boolean isMouseOver(double mouseX, double mouseY) {
-		if (isFavoritePanelDisplayed()) {
-			return this.favoriteContents.isMouseOver(mouseX, mouseY);
-		}
 		return this.contents.isMouseOver(mouseX, mouseY);
 	}
 
@@ -1425,7 +1208,6 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 	public boolean isBookmarkElementUnderMouse(IElement<?> element, double mouseX, double mouseY) {
 		return isListDisplayed() &&
 			element.isVisible() &&
-			bookmarkList.containsElement(element) &&
 			contents.getIngredientUnderMouse(mouseX, mouseY)
 				.anyMatch(ingredient -> ingredient.getElement() == element);
 	}

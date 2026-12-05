@@ -116,7 +116,7 @@ public class IngredientFilterTest {
 	}
 
 	private void setupFilter() {
-		setupFilter(null, SearchBackend.LUCENE);
+		setupFilter(null, SearchBackend.COMPACT);
 	}
 
 	private void setupFilter(@Nullable DynamicIngredientData data, SearchBackend backend) {
@@ -172,7 +172,7 @@ public class IngredientFilterTest {
 			@Override
 			public void registerAdvancedSearch(IAdvancedSearchRegistration registration) {
 				switch (backend) {
-					case LUCENE -> {}
+					case COMPACT -> {}
 					case CUSTOM_STORAGE -> registration.replaceSearchStorage((ISearchStorageFactory) PrefixSearchStorage::new);
 					case CUSTOM_BUILDER -> registration.replaceSearchStorage((ISearchStorageBuilderFactory) PrefixSearchStorage::new);
 				}
@@ -271,7 +271,7 @@ public class IngredientFilterTest {
 			Assertions.assertTrue(ingredientFilter.getFilteredIngredients(TestIngredient.TYPE).isEmpty(), search);
 		}
 		filterTextSource.setFilterText("er crystal");
-		if (backend != SearchBackend.LUCENE) {
+		if (backend != SearchBackend.COMPACT) {
 			Assertions.assertTrue(ingredientFilter.getFilteredIngredients(TestIngredient.TYPE).isEmpty());
 		} else {
 			Assertions.assertEquals(List.of(new TestIngredient(0)), ingredientFilter.getFilteredIngredients(TestIngredient.TYPE));
@@ -383,7 +383,7 @@ public class IngredientFilterTest {
 	@Test
 	public void refreshPreservesVisibilityAndIgnoresUnregisteredIngredients() {
 		DynamicIngredientData data = new DynamicIngredientData();
-		setupFilter(data, SearchBackend.LUCENE);
+		setupFilter(data, SearchBackend.COMPACT);
 		Assertions.assertNotNull(ingredientManager);
 		Assertions.assertNotNull(ingredientFilter);
 		Assertions.assertNotNull(ingredientVisibility);
@@ -456,7 +456,7 @@ public class IngredientFilterTest {
 		Assertions.assertTrue(data.nameReads.isEmpty());
 		Assertions.assertTrue(searchStorageBuilderFactory.getAndClearCreatedIds().isEmpty());
 		filterTextSource.setFilterText("$qua");
-		if (backend == SearchBackend.LUCENE) {
+		if (backend == SearchBackend.COMPACT) {
 			Assertions.assertEquals(List.of(ingredient), ingredientFilter.getFilteredIngredients(TestIngredient.TYPE));
 		} else {
 			Assertions.assertTrue(ingredientFilter.getFilteredIngredients(TestIngredient.TYPE).isEmpty());
@@ -779,7 +779,7 @@ public class IngredientFilterTest {
 				return super.getUid(ingredient, context);
 			}
 		};
-		setupFilter(data, SearchBackend.LUCENE);
+		setupFilter(data, SearchBackend.COMPACT);
 		Assertions.assertNotNull(ingredientFilter);
 		Assertions.assertNotNull(filterTextSource);
 		Assertions.assertNotNull(ingredientFilterConfig);
@@ -1002,7 +1002,7 @@ public class IngredientFilterTest {
 	}
 
 	private enum SearchBackend {
-		LUCENE,
+		COMPACT,
 		CUSTOM_STORAGE,
 		CUSTOM_BUILDER
 	}

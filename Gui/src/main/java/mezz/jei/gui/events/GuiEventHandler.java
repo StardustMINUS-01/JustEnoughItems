@@ -95,7 +95,14 @@ public class GuiEventHandler {
 			.update();
 	}
 
+	private Runnable recipeWarmupTick = () -> {};
+
+	public void setRecipeWarmupTick(Runnable tick) {
+		recipeWarmupTick = tick;
+	}
+
 	public void onClientTick() {
+		recipeWarmupTick.run();
 		InteractiveTooltipController.INSTANCE.tick();
 		if (Minecraft.getInstance().screen instanceof JeiConfigScreen) {
 			return;
@@ -191,6 +198,7 @@ public class GuiEventHandler {
 			this.inputLayers.get(i).draw(guiGraphics, mouseX, mouseY);
 		}
 		bookmarkOverlay.drawDragPreviews(guiGraphics, mouseX, mouseY);
+		mezz.jei.gui.compat.ae2.PatternEncodingFeedback.INSTANCE.draw(guiGraphics, minecraft.font);
 
 		if (DebugConfig.isDebugGuisEnabled()) {
 			drawDebugInfoForScreen(screen, guiGraphics);

@@ -66,6 +66,32 @@ final class SophisticatedCraftingGridAccess {
 		return Optional.of(new SophisticatedCraftingGridAccess(container, craftingContainer, craftingSlots, craftingContainer.getSlots().get(GRID_SIZE)));
 	}
 
+	static Optional<SophisticatedCraftingGridAccess> prepareGrid(ServerPlayer player, int containerId, @Nullable ResourceLocation recipeId, List<ItemStack> targets) {
+		var menu = player.containerMenu;
+		if (menu.containerId != containerId || targets.isEmpty()) {
+			return Optional.empty();
+		}
+		var grid = find(menu);
+		if (grid.isEmpty()) {
+			return Optional.empty();
+		}
+		var access = grid.get();
+		access.ensureOpen();
+		if (recipeId == null) {
+			recipeId = resolveRecipeId(player, targets);
+			if (recipeId == null) {
+				return Optional.empty();
+			}
+		}
+		ItemStack[] stacks = new ItemStack[GRID_SIZE];
+		for (int i = 0; i < GRID_SIZE; i++) {
+			stacks[i] = i < targets.size() ? targets.get(i) : ItemStack.EMPTY;
+		}
+		access.fillGrid(player, recipeId, java.util.Arrays.asList(stacks));
+		menu.slotsChanged(player.getInventory());
+		return grid;
+	}
+
 	StorageContainerMenuBase<?> getContainer() {
 		return container;
 	}

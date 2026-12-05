@@ -17,11 +17,14 @@ import java.util.concurrent.CompletableFuture;
 public class PacketEncodeRecipeChainPatterns extends PacketJei {
 	private final List<JeiPatternEncodeRequestWire> requests;
 
-	public PacketEncodeRecipeChainPatterns(List<JeiPatternEncodeRequestWire> requests) {
-		if (requests.size() > JeiPatternEncodeRequestWire.MAX_REQUESTS) {
+	private final List<JeiPatternEncodeEntryResult> failures;
+
+	public PacketEncodeRecipeChainPatterns(List<JeiPatternEncodeRequestWire> requests, List<JeiPatternEncodeEntryResult> failures) {
+		if ((long) requests.size() + failures.size() > JeiPatternEncodeRequestWire.MAX_REQUESTS) {
 			throw new IllegalArgumentException("Too many requests: " + requests.size());
 		}
 		this.requests = List.copyOf(requests);
+		this.failures = List.copyOf(failures);
 	}
 
 	@Override
@@ -35,6 +38,11 @@ public class PacketEncodeRecipeChainPatterns extends PacketJei {
 		for (JeiPatternEncodeRequestWire request : requests) {
 			JeiPatternEncodeRequestWire.write(buf, request);
 		}
+		buf.writeVarInt(failures.size());
+		for (var failure : failures) {
+			buf.writeResourceLocation(failure.recipeTypeUid());
+			buf.writeResourceLocation(failure.recipeUid());
+		}
 	}
 
 	public static CompletableFuture<Void> readPacketData(ServerPacketData data) {
@@ -47,6 +55,13 @@ public class PacketEncodeRecipeChainPatterns extends PacketJei {
 		for (int i = 0; i < requestCount; i++) {
 			requests.add(JeiPatternEncodeRequestWire.read(buf));
 		}
+		boolean acceptsFeedback = buf.isReadable();
+		int failed = acceptsFeedback ? buf.readVarInt() : 0;
+		if (failed < 0 || failed > JeiPatternEncodeRequestWire.MAX_REQUESTS - requestCount)
+			throw new IllegalArgumentException("Invalid failed pattern count: " + failed);
+		List<JeiPatternEncodeEntryResult> failures = new ArrayList<>(failed);
+		for (int i = 0; i < failed; i++)
+			failures.add(new JeiPatternEncodeEntryResult(buf.readResourceLocation(), buf.readResourceLocation(), JeiPatternEncodeEntryStatus.SKIPPED_INVALID_RECIPE));
 		ServerPacketContext context = data.context();
 		ServerPlayer player = context.player();
 		MinecraftServer server = player.server;
@@ -56,7 +71,13 @@ public class PacketEncodeRecipeChainPatterns extends PacketJei {
 				player.containerMenu,
 				requests
 			);
-			player.sendSystemMessage(formatResult(result));
+			if (acceptsFeedback) {
+				var entries = new ArrayList<>(result.entries());
+				entries.addAll(failures);
+				context.connection().sendPacketToClient(PacketPatternEncodingResult.from(JeiBatchPatternEncodeResult.fromEntries(result.stopReason(), entries)), player);
+			} else {
+				player.sendSystemMessage(formatResult(result));
+			}
 		});
 	}
 

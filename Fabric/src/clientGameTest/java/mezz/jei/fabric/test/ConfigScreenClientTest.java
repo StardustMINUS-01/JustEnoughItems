@@ -14,7 +14,6 @@ import net.mezzdev.config.api.value.IConfigValue;
 import net.mezzdev.config.gui.ConfigScreen;
 import net.mezzdev.config.gui.ConfigValueCategoryPath;
 import net.mezzdev.config.gui.api.IConfigScreenValue;
-import net.mezzdev.config.gui.api.IConfigValueEditorSerializer;
 import net.mezzdev.config.gui.entries.ConfigEntryWidget;
 import net.mezzdev.config.gui.model.ConfigScreenModel;
 import net.mezzdev.config.gui.util.ImmutableRect2i;
@@ -94,11 +93,16 @@ final class ConfigScreenClientTest {
 				}
 				for (var value : category.getConfigValues()) {
 					String name = value.getEditorInfo().getName();
-					if (!name.equals("horizontalAlignment") && !name.equals("verticalAlignment") && !visibleConfigValues.contains(value)) {
+					if (!List.of("horizontalAlignment", "verticalAlignment", "bookmarkTooltipPreview", "holdShiftToShowBookmarkTooltipFeatures").contains(name) && !visibleConfigValues.contains(value)) {
 						problems.add("Missing config setting: " + value.getEditorInfo().getLocalizationKey());
 					}
 				}
 			}
+		}
+		var previewControls = model.getAllEntryWidgets()
+			.filter(widget -> widget.getConfigValue().getName().equals("bookmarkPreviewMode")).toList();
+		if (previewControls.size() != 1 || previewControls.get(0).getConfigValue().getSerializer().getAllValidValues().orElseThrow().size() != 3) {
+			problems.add("Expected one three-state bookmark preview control");
 		}
 		for (String list : List.of("ingredientList", "bookmarkList")) {
 			String key = "jei.config.client." + list + ".alignment";
@@ -106,8 +110,7 @@ final class ConfigScreenClientTest {
 				.filter(widget -> widget.getConfigValue().getLocalizationKey().equals(key))
 				.toList();
 			if (controls.size() != 1 ||
-				!(controls.get(0).getConfigValue().getSerializer() instanceof IConfigValueEditorSerializer<?> serializer) ||
-				!serializer.getEditorType().getUid().equals(new ResourceLocation(ModIds.JEI_ID, "alignment"))
+				!controls.get(0).getConfigValue().getEditorMetadata().getEditorType().getUid().equals(new ResourceLocation(ModIds.JEI_ID, "alignment"))
 			) {
 				problems.add("Expected one custom alignment control for " + list + ", found " + controls.size());
 			}
@@ -138,6 +141,13 @@ final class ConfigScreenClientTest {
 				clientConfig.catchRenderErrorsEnabled(), clientConfig.recipeSyncWarningEnabled()
 			)
 		);
+		if (filterConfig instanceof mezz.jei.common.config.IngredientFilterConfig nativeConfig) {
+			for (var value : nativeConfig.pinyinOptions().values()) {
+				if (!List.of(List.of("search", "pinyin")).equals(valuePaths.get(value))) {
+					problems.add(value.getEditorInfo().getName() + " must appear once under Search / Pinyin");
+				}
+			}
+		}
 		expectedGroups.forEach((expectedPath, values) -> {
 			for (var value : values) {
 				List<List<String>> actualPaths = valuePaths.get(value);
@@ -183,7 +193,7 @@ final class ConfigScreenClientTest {
 	}
 
 	static void captureOrganizedCategories(FabricClientTestContext context, String screenshotName) {
-		for (String categoryName : List.of("recipes", "input", "cheating", "ingredientList", "search", "search.completion", "search.matching", "lookups", "advanced")) {
+		for (String categoryName : List.of("recipes", "input", "cheating", "ingredientList", "search", "search.completion", "search.matching", "search.pinyin", "lookups", "advanced")) {
 			context.runOnClient(client -> {
 				Screen screen = Objects.requireNonNull(client.screen);
 				ConfigScreenModel model = getScreenModel(screen);
@@ -317,7 +327,7 @@ final class ConfigScreenClientTest {
 		context.getInput().setCursorPos(position[0], position[1]);
 	}
 
-	private static ConfigScreenModel getScreenModel(Screen screen) {
+	static ConfigScreenModel getScreenModel(Screen screen) {
 		if (!(screen instanceof ConfigScreen)) {
 			throw new AssertionError("Expected MezzConfig GUI, got " + screen.getClass().getName());
 		}

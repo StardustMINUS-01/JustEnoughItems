@@ -133,6 +133,8 @@ public final class RecipeTreeBookmarkPanel {
 		return true;
 	}
 
+	boolean isDraggingScrollbar() { return draggingScrollbar; }
+
 	public void release() { draggingScrollbar = false; }
 
 	public void scroll(double x, double y, double delta, boolean control, boolean alt, boolean shift) {

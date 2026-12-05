@@ -13,7 +13,6 @@ import appeng.menu.me.items.PatternEncodingTermMenu;
 import appeng.util.CraftingRecipeUtil;
 import appeng.util.inv.PlayerInternalInventory;
 import mezz.jei.gui.compat.ae2.JeiPatternEncodeMode;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.TransientCraftingContainer;
@@ -33,6 +32,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import appeng.menu.SlotSemantics;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.inventory.Slot;
 import java.util.Set;
 import java.util.function.Predicate;
 
@@ -49,74 +51,55 @@ public final class JeiRecipeChainPatternEncodingService {
 			return stoppedBeforeProcessing(requests, JeiPatternEncodeStopReason.NOT_PATTERN_ENCODING_TERMINAL);
 		}
 
-		int encodedCount = 0;
-		int skippedExistingCount = 0;
-		int skippedInvalidCount = 0;
-		JeiPatternEncodeStopReason stopReason = JeiPatternEncodeStopReason.NONE;
-		List<JeiPatternEncodeEntryResult> entries = new ArrayList<>(requests.size());
-		List<PreparedEntry> preparedEntries = prepareEntries(player, menu, requests);
+		List<PreparedEntry> preparedEntries = prepareEntries(player, patternMenu, requests);
+		List<Slot> patternSlots = new ArrayList<>(patternMenu.getSlots(SlotSemantics.BLANK_PATTERN));
+		patternSlots.addAll(patternMenu.getSlots(SlotSemantics.ENCODED_PATTERN));
+		TerminalBlankPatterns blanks = new TerminalBlankPatterns(patternSlots, AEItems.BLANK_PATTERN.asItem());
+		int needed = countWritable(preparedEntries);
+		if (!player.getAbilities().instabuild && blanks.count() < needed && hasBlankPatterns(patternMenu, player, needed)) {
+			return writePreparedEntries(preparedEntries, new PlayerInternalInventory(player.getInventory()),
+				(destination, pattern) -> {
+					if (!destination.simulateAdd(pattern).isEmpty())
+						return JeiPatternEncodeStopReason.NO_INVENTORY_SPACE;
+					if (!consumeBlankPatterns(patternMenu, player, 1))
+						return JeiPatternEncodeStopReason.NO_BLANK_PATTERN;
+					destination.addItems(pattern);
+					return JeiPatternEncodeStopReason.NONE;
+				});
+		}
+		return writePreparedEntries(preparedEntries, blanks, new PlayerInternalInventory(player.getInventory()), player.getAbilities().instabuild);
+	}
 
-		for (PreparedEntry preparedEntry : preparedEntries) {
-			if (preparedEntry.status == JeiPatternEncodeEntryStatus.SKIPPED_EXISTING_PRIMARY_OUTPUT) {
-				skippedExistingCount++;
-			} else if (preparedEntry.status == JeiPatternEncodeEntryStatus.SKIPPED_INVALID_CATALYST
-				|| preparedEntry.status == JeiPatternEncodeEntryStatus.SKIPPED_INVALID_RECIPE
-				|| preparedEntry.status == JeiPatternEncodeEntryStatus.SKIPPED_INVALID_PATTERN
-			) {
-				skippedInvalidCount++;
-			}
+	static JeiBatchPatternEncodeResult writePreparedEntries(List<PreparedEntry> preparedEntries, TerminalBlankPatterns blanks,
+		InternalInventory playerInv, boolean creative) {
+		if (!creative && blanks.count() < countWritable(preparedEntries)) {
+			return JeiBatchPatternEncodeResult.fromEntries(JeiPatternEncodeStopReason.NO_BLANK_PATTERN, entriesForInsufficientBlankPatterns(preparedEntries));
 		}
 
-		int writableCount = countWritable(preparedEntries);
-		if (!hasBlankPatterns(patternMenu, player, writableCount)) {
-			entries.addAll(entriesForInsufficientBlankPatterns(preparedEntries));
-			return new JeiBatchPatternEncodeResult(
-				0,
-				skippedExistingCount,
-				skippedInvalidCount,
-				countNotProcessed(entries),
-				JeiPatternEncodeStopReason.NO_BLANK_PATTERN,
-				entries
-			);
-		}
+		return writePreparedEntries(preparedEntries, playerInv, (destination, pattern) -> blanks.writePattern(destination, pattern, creative));
+	}
 
-		for (int i = 0; i < preparedEntries.size(); i++) {
-			PreparedEntry preparedEntry = preparedEntries.get(i);
-			if (preparedEntry.status != JeiPatternEncodeEntryStatus.ENCODED) {
+	private static JeiBatchPatternEncodeResult writePreparedEntries(List<PreparedEntry> preparedEntries, InternalInventory playerInv,
+		java.util.function.BiFunction<InternalInventory, ItemStack, JeiPatternEncodeStopReason> writePattern) {
+		var stopReason = JeiPatternEncodeStopReason.NONE;
+		List<JeiPatternEncodeEntryResult> entries = new ArrayList<>(preparedEntries.size());
+		for (var preparedEntry : preparedEntries) {
+			if (stopReason != JeiPatternEncodeStopReason.NONE) {
+				entries.add(entry(preparedEntry.request, JeiPatternEncodeEntryStatus.NOT_PROCESSED));
+			} else if (preparedEntry.status != JeiPatternEncodeEntryStatus.ENCODED) {
 				entries.add(preparedEntry.toResult());
-				continue;
+			} else {
+				stopReason = writePattern.apply(playerInv, preparedEntry.encodedPattern);
+				var status = switch (stopReason) {
+					case NONE -> JeiPatternEncodeEntryStatus.ENCODED;
+					case NO_INVENTORY_SPACE -> JeiPatternEncodeEntryStatus.INVENTORY_FULL;
+					case NO_BLANK_PATTERN -> JeiPatternEncodeEntryStatus.FAILED_NO_BLANK_PATTERN;
+					case NOT_PATTERN_ENCODING_TERMINAL -> throw new IllegalStateException("Unexpected write result: " + stopReason);
+				};
+				entries.add(entry(preparedEntry.request, status));
 			}
-
-			ItemStack encodedPattern = preparedEntry.encodedPattern;
-			PlayerInternalInventory playerInv = new PlayerInternalInventory(player.getInventory());
-			if (!canInsertIntoPlayerInventory(playerInv, encodedPattern)) {
-				stopReason = JeiPatternEncodeStopReason.NO_INVENTORY_SPACE;
-				addNotProcessedEntries(entries, requests, i);
-				break;
-			}
-			if (!insertIntoPlayerInventory(playerInv, encodedPattern)) {
-				stopReason = JeiPatternEncodeStopReason.NO_INVENTORY_SPACE;
-				addNotProcessedEntries(entries, requests, i);
-				break;
-			}
-			if (!consumeBlankPatterns(patternMenu, player, 1)) {
-				stopReason = JeiPatternEncodeStopReason.NO_BLANK_PATTERN;
-				addNotProcessedEntries(entries, requests, i + 1);
-				break;
-			}
-
-			encodedCount++;
-			entries.add(entry(preparedEntry.request, JeiPatternEncodeEntryStatus.ENCODED, null));
 		}
-
-		return new JeiBatchPatternEncodeResult(
-			encodedCount,
-			skippedExistingCount,
-			skippedInvalidCount,
-			countNotProcessed(entries),
-			stopReason,
-			entries
-		);
+		return JeiBatchPatternEncodeResult.fromEntries(stopReason, entries);
 	}
 
 	private static List<PreparedEntry> prepareEntries(ServerPlayer player, AbstractContainerMenu menu, List<JeiPatternEncodeRequestWire> requests) {
@@ -127,25 +110,25 @@ public final class JeiRecipeChainPatternEncodingService {
 		for (JeiPatternEncodeRequestWire request : requests) {
 			String catalystValidationFailure = validateCatalysts(request);
 			if (catalystValidationFailure != null) {
-				preparedEntries.add(PreparedEntry.skipped(request, JeiPatternEncodeEntryStatus.SKIPPED_INVALID_CATALYST, catalystValidationFailure));
+				preparedEntries.add(PreparedEntry.skipped(request, JeiPatternEncodeEntryStatus.SKIPPED_INVALID_CATALYST));
 				continue;
 			}
 
 			ItemStack encodedPattern = createEncodedPattern(player.level(), menu, request);
 			if (encodedPattern == null) {
-				preparedEntries.add(PreparedEntry.skipped(request, JeiPatternEncodeEntryStatus.SKIPPED_INVALID_RECIPE, "Unable to encode recipe"));
+				preparedEntries.add(PreparedEntry.skipped(request, JeiPatternEncodeEntryStatus.SKIPPED_INVALID_RECIPE));
 				continue;
 			}
 
 			IPatternDetails details = PatternDetailsHelper.decodePattern(encodedPattern, player.level());
 			if (details == null || details.getOutputs().length == 0) {
-				preparedEntries.add(PreparedEntry.skipped(request, JeiPatternEncodeEntryStatus.SKIPPED_INVALID_PATTERN, "Encoded pattern is invalid"));
+				preparedEntries.add(PreparedEntry.skipped(request, JeiPatternEncodeEntryStatus.SKIPPED_INVALID_PATTERN));
 				continue;
 			}
 
 			GenericStack primaryOutput = details.getPrimaryOutput();
 			if (!markPrimaryOutputIfNew(primaryOutput.what(), knownPrimaryOutputs, networkHasPattern)) {
-				preparedEntries.add(PreparedEntry.skipped(request, JeiPatternEncodeEntryStatus.SKIPPED_EXISTING_PRIMARY_OUTPUT, "Pattern with same primary output already exists"));
+				preparedEntries.add(PreparedEntry.skipped(request, JeiPatternEncodeEntryStatus.SKIPPED_EXISTING_PRIMARY_OUTPUT));
 				continue;
 			}
 
@@ -169,7 +152,7 @@ public final class JeiRecipeChainPatternEncodingService {
 		List<JeiPatternEncodeEntryResult> entries = new ArrayList<>(preparedEntries.size());
 		for (PreparedEntry preparedEntry : preparedEntries) {
 			if (preparedEntry.status == JeiPatternEncodeEntryStatus.ENCODED) {
-				entries.add(entry(preparedEntry.request, JeiPatternEncodeEntryStatus.NOT_PROCESSED, null));
+				entries.add(entry(preparedEntry.request, JeiPatternEncodeEntryStatus.NOT_PROCESSED));
 			} else {
 				entries.add(preparedEntry.toResult());
 			}
@@ -629,75 +612,72 @@ public final class JeiRecipeChainPatternEncodingService {
 		return amount <= 0;
 	}
 
-	private static boolean canInsertIntoPlayerInventory(PlayerInternalInventory inventory, ItemStack encodedPattern) {
-		return inventory.simulateAdd(encodedPattern).isEmpty();
-	}
+	record TerminalBlankPatterns(List<Slot> slots, Item blankPattern) {
+		int count() {
+			return slots.stream().map(Slot::getItem).filter(stack -> stack.is(blankPattern)).mapToInt(ItemStack::getCount).sum();
+		}
 
-	private static boolean insertIntoPlayerInventory(PlayerInternalInventory inventory, ItemStack encodedPattern) {
-		return inventory.addItems(encodedPattern).isEmpty();
+		JeiPatternEncodeStopReason writePattern(InternalInventory destination, ItemStack pattern, boolean creative) {
+			if (!destination.simulateAdd(pattern).isEmpty()) {
+				return JeiPatternEncodeStopReason.NO_INVENTORY_SPACE;
+			}
+			Slot source = null;
+			ItemStack blank = ItemStack.EMPTY;
+			if (!creative) {
+				for (Slot slot : slots) {
+					if (slot.getItem().is(blankPattern)) {
+						blank = slot.remove(1);
+						if (!blank.isEmpty()) {
+							source = slot;
+							break;
+						}
+					}
+				}
+				if (source == null) {
+					return JeiPatternEncodeStopReason.NO_BLANK_PATTERN;
+				}
+			}
+			if (!destination.addItems(pattern).isEmpty()) {
+				if (source != null) {
+					source.set(blank.copyWithCount(source.getItem().getCount() + 1));
+				}
+				return JeiPatternEncodeStopReason.NO_INVENTORY_SPACE;
+			}
+			return JeiPatternEncodeStopReason.NONE;
+		}
 	}
 
 	private static boolean isValidStack(@Nullable GenericStack stack) {
 		return stack != null && stack.amount() > 0;
 	}
 
-	private static JeiPatternEncodeEntryResult entry(
-		JeiPatternEncodeRequestWire request,
-		JeiPatternEncodeEntryStatus status,
-		@Nullable String message
-	) {
-		return new JeiPatternEncodeEntryResult(
-			request.recipeUid(),
-			status,
-			message != null ? Component.literal(message) : null
-		);
-	}
-
-	private static void addNotProcessedEntries(
-		List<JeiPatternEncodeEntryResult> entries,
-		List<JeiPatternEncodeRequestWire> requests,
-		int firstNotProcessed
-	) {
-		for (int index = firstNotProcessed; index < requests.size(); index++) {
-			entries.add(entry(requests.get(index), JeiPatternEncodeEntryStatus.NOT_PROCESSED, null));
-		}
-	}
-
-	private static int countNotProcessed(List<JeiPatternEncodeEntryResult> entries) {
-		int count = 0;
-		for (JeiPatternEncodeEntryResult entry : entries) {
-			if (entry.status() == JeiPatternEncodeEntryStatus.NOT_PROCESSED) {
-				count++;
-			}
-		}
-		return count;
+	private static JeiPatternEncodeEntryResult entry(JeiPatternEncodeRequestWire request, JeiPatternEncodeEntryStatus status) {
+		return new JeiPatternEncodeEntryResult(request.recipeTypeUid(), request.recipeUid(), status);
 	}
 
 	private static JeiBatchPatternEncodeResult stoppedBeforeProcessing(
 		List<JeiPatternEncodeRequestWire> requests,
 		JeiPatternEncodeStopReason stopReason
 	) {
-		List<JeiPatternEncodeEntryResult> entries = new ArrayList<>(requests.size());
-		addNotProcessedEntries(entries, requests, 0);
-		return new JeiBatchPatternEncodeResult(0, 0, 0, requests.size(), stopReason, entries);
+		return JeiBatchPatternEncodeResult.fromEntries(stopReason, requests.stream()
+			.map(request -> entry(request, JeiPatternEncodeEntryStatus.NOT_PROCESSED)).toList());
 	}
 
-	private record PreparedEntry(
+	record PreparedEntry(
 		JeiPatternEncodeRequestWire request,
 		JeiPatternEncodeEntryStatus status,
-		@Nullable ItemStack encodedPattern,
-		@Nullable String message
+		@Nullable ItemStack encodedPattern
 	) {
 		static PreparedEntry writable(JeiPatternEncodeRequestWire request, ItemStack encodedPattern) {
-			return new PreparedEntry(request, JeiPatternEncodeEntryStatus.ENCODED, encodedPattern, null);
+			return new PreparedEntry(request, JeiPatternEncodeEntryStatus.ENCODED, encodedPattern);
 		}
 
-		static PreparedEntry skipped(JeiPatternEncodeRequestWire request, JeiPatternEncodeEntryStatus status, @Nullable String message) {
-			return new PreparedEntry(request, status, null, message);
+		static PreparedEntry skipped(JeiPatternEncodeRequestWire request, JeiPatternEncodeEntryStatus status) {
+			return new PreparedEntry(request, status, null);
 		}
 
 		JeiPatternEncodeEntryResult toResult() {
-			return entry(request, status, message);
+			return entry(request, status);
 		}
 	}
 }

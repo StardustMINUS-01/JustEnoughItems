@@ -11,6 +11,11 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 
+import mezz.jei.api.constants.RecipeTypes;
+import mezz.jei.gui.recipes.RecipesGui;
+import mezz.jei.gui.recipes.IRecipeGuiLogic;
+import mezz.jei.gui.recipes.filtering.RecipeSearchTextField;
+import java.util.List;
 import java.util.Objects;
 
 /** Checks editing priority and focus changes through native key and mouse callbacks. */
@@ -23,7 +28,7 @@ final class SearchInputCaptureClientTest {
 			var field = new ReflectionUtil().getFieldWithClass(overlay, GuiTextFieldFilter.class).findFirst().orElseThrow();
 			field.focus();
 			assertEditorPriority(client, field);
-			TextInputTestUtil.invokeKeyPress(client.keyboardHandler, client.getWindow().getWindow(), InputConstants.KEY_LSHIFT);
+			pressAndRelease(client, InputConstants.KEY_LSHIFT);
 			if (!field.isFocused()) {
 				throw new AssertionError("An unhandled modifier key must preserve search focus.");
 			}
@@ -31,6 +36,126 @@ final class SearchInputCaptureClientTest {
 		});
 		assertMouseFocusChangesOnRelease(context);
 		captureCompletionOverIngredients(context);
+	}
+
+	static void checkLiveRecipeSearch() {
+		var context = new FabricClientTestContext();
+		var gui = context.computeOnClient(client -> (RecipesGui) Internal.getJeiRuntime().getRecipesGui());
+		var logic = context.computeOnClient(client -> new ReflectionUtil().getFieldWithClass(gui, IRecipeGuiLogic.class).findFirst().orElseThrow());
+		var completions = Internal.getClientConfigs().getClientConfig().searchCompletionEnabled();
+		boolean previouslyEnabled = context.computeOnClient(client -> completions.get());
+		try {
+			var field = context.computeOnClient(client -> {
+				completions.set(true);
+				gui.showTypes(List.of(RecipeTypes.SMELTING, RecipeTypes.CRAFTING));
+				logic.setRecipeCategory(Internal.getJeiRuntime().getRecipeManager().getRecipeCategory(RecipeTypes.SMELTING));
+				var search = new ReflectionUtil().getFieldWithClass(gui, RecipeSearchTextField.class).findFirst().orElseThrow();
+				search.focus();
+				search.setValue("o:wooden");
+				search.setHighlightPos(3);
+				return search;
+			});
+			boolean manual = Internal.getClientConfigs().isLowMemorySearchEnabled() || Runtime.getRuntime().maxMemory() < 3L * 1024 * 1024 * 1024;
+			if (manual) {
+				context.waitTicks(7);
+				context.runOnClient(client -> {
+					if (logic.getRecipeCategories().size() != 2 || !field.isFocused()) {
+						throw new AssertionError("Low-memory search must wait for an explicit submit");
+					}
+					pressAndRelease(client, InputConstants.KEY_RETURN);
+				});
+				context.waitFor(client -> logic.getRecipeCategories().size() == 1 && !field.isFocused());
+				return;
+			}
+			context.waitFor(client -> logic.getRecipeCategories().size() == 1 &&
+				logic.getSelectedRecipeCategory().getRecipeType().equals(RecipeTypes.CRAFTING));
+			context.runOnClient(client -> {
+				if (!field.isFocused() || !field.isCompletionVisible() || !field.getHighlighted().equals("o:wooden".substring(3)) ||
+					field.getCursorPosition() != field.getValue().length()
+				) {
+					throw new AssertionError("Live results must preserve recipe search focus, cursor, selection and suggestions");
+				}
+				field.setValue("o:wooden | ");
+			});
+			context.waitTicks(7);
+			moveMouse(context, 1, 1);
+			context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+			context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+			context.runOnClient(client -> {
+				if (field.isFocused() || !field.getValue().equals("o:wooden") ||
+					logic.getRecipeCategories().size() != 1 || gui.getRecipeLayouts().getWidth() == 0
+				) {
+					throw new AssertionError("Clicking outside an unfinished alternative must restore the applied text and filtered view");
+				}
+				field.focus();
+				field.setValue("");
+			});
+			context.waitFor(client -> logic.getRecipeCategories().size() == 2);
+			context.runOnClient(client -> {
+				field.setValue("i");
+				field.updateCompletion(-1, -1);
+				pressAndRelease(client, InputConstants.KEY_DOWN);
+				if (!field.hasSelectedCompletion()) {
+					throw new AssertionError("Down must select a suggestion for '" + field.getValue() + "', focused=" +
+						field.isFocused() + ", visible=" + field.isCompletionVisible());
+				}
+				pressAndRelease(client, InputConstants.KEY_RETURN);
+				if (field.getValue().equals("i") || field.getValue().isBlank() || !field.isFocused()) {
+					throw new AssertionError("Enter must insert the selected suggestion and keep focus, got " + field.getValue() + ", focused=" + field.isFocused());
+				}
+				field.setValue("o:wooden");
+				field.updateCompletion(-1, -1);
+				pressAndRelease(client, InputConstants.KEY_ESCAPE);
+				if (field.isCompletionVisible() || !field.isFocused() || !field.getValue().equals("o:wooden")) {
+					throw new AssertionError("The first Escape must dismiss only the suggestions");
+				}
+				pressAndRelease(client, InputConstants.KEY_ESCAPE);
+				if (field.isFocused() || !field.getValue().isEmpty() || client.screen != gui) {
+					throw new AssertionError("The second Escape must release focus and restore the applied empty query");
+				}
+			});
+			context.waitTicks(7);
+			context.runOnClient(client -> {
+				if (logic.getRecipeCategories().size() != 2)
+					throw new AssertionError("Escape must disarm the pending search");
+				field.focus();
+				field.setValue("o:woo");
+				field.updateCompletion(-1, -1);
+				pressAndRelease(client, InputConstants.KEY_DOWN);
+				if (!field.hasSelectedCompletion())
+					throw new AssertionError("Expected a selected output suggestion");
+				field.charTyped('d', 0);
+				pressAndRelease(client, InputConstants.KEY_RETURN);
+				if (field.isFocused() || !field.getValue().equals("o:wood")) {
+					throw new AssertionError("Editing then pressing Enter in the same frame must submit the typed text");
+				}
+			});
+			context.waitFor(client -> logic.getRecipeCategories().size() == 1 &&
+				logic.getSelectedRecipeCategory().getRecipeType().equals(RecipeTypes.CRAFTING));
+			context.runOnClient(client -> {
+				field.focus();
+				field.setValue("");
+				field.setValue("r:absent_path");
+				gui.onClose();
+				gui.showTypes(List.of(RecipeTypes.SMELTING));
+			});
+			context.waitTicks(7);
+			context.runOnClient(client -> {
+				if (!field.getValue().isEmpty() || field.isFocused() || gui.getRecipeLayouts().getWidth() == 0) {
+					throw new AssertionError("Closing and reopening must discard the pending draft");
+				}
+			});
+		} finally {
+			context.runOnClient(client -> {
+				gui.onClose();
+				completions.set(previouslyEnabled);
+			});
+		}
+	}
+
+	private static void pressAndRelease(Minecraft client, int key) {
+		TextInputTestUtil.invokeKeyPress(client.keyboardHandler, client.getWindow().getWindow(), key);
+		TextInputTestUtil.invokeKeyRelease(client.keyboardHandler, client.getWindow().getWindow(), key);
 	}
 
 	private static void captureCompletionOverIngredients(FabricClientTestContext context) {

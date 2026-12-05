@@ -1,6 +1,5 @@
 package mezz.jei.gui.bookmarks.hotkeys;
 
-import java.util.List;
 import java.util.Optional;
 
 public final class BookmarkHotkeyRouter {
@@ -18,7 +17,6 @@ public final class BookmarkHotkeyRouter {
 		boolean shiftDown,
 		boolean controlDown
 	) {
-		List<BookmarkHotkeyAvailability> availableActions = BookmarkHotkeyPlanner.plan(context);
 		BookmarkHotkeyAction requestedAction = switch (context.subject()) {
 			case INGREDIENT -> resolveIngredientBookmarkAction(shiftDown, controlDown);
 			case ITEM_BOOKMARK -> BookmarkHotkeyAction.REMOVE_ITEM_BOOKMARK;
@@ -26,7 +24,7 @@ public final class BookmarkHotkeyRouter {
 			case GROUP -> shiftDown ? BookmarkHotkeyAction.GROUP_REMOVE : null;
 			case DEFAULT_GROUP_CONTROL, EMPTY_GROUP_PANEL -> null;
 		};
-		if (requestedAction == null || !isSupported(availableActions, requestedAction)) {
+		if (requestedAction == null || !BookmarkHotkeyPlanner.plan(context).contains(requestedAction)) {
 			return Optional.empty();
 		}
 		return Optional.of(requestedAction);
@@ -38,7 +36,6 @@ public final class BookmarkHotkeyRouter {
 		boolean altDown,
 		boolean shiftDown
 	) {
-		List<BookmarkHotkeyAvailability> availableActions = BookmarkHotkeyPlanner.plan(context);
 		BookmarkHotkeyAction requestedAction = null;
 		if (controlDown) {
 			requestedAction = altDown ? BookmarkHotkeyAction.SHIFT_AMOUNT_STEP : BookmarkHotkeyAction.SHIFT_AMOUNT;
@@ -47,7 +44,7 @@ public final class BookmarkHotkeyRouter {
 		} else if (altDown) {
 			requestedAction = BookmarkHotkeyAction.TOGGLE_INPUT_CATALYST;
 		}
-		if (requestedAction == null || !isSupported(availableActions, requestedAction)) {
+		if (requestedAction == null || !BookmarkHotkeyPlanner.plan(context).contains(requestedAction)) {
 			return Optional.empty();
 		}
 		return Optional.of(requestedAction);
@@ -61,13 +58,12 @@ public final class BookmarkHotkeyRouter {
 		if (!controlDown || !context.hasIngredient()) {
 			return Optional.empty();
 		}
-		List<BookmarkHotkeyAvailability> availableActions = BookmarkHotkeyPlanner.plan(context);
 		BookmarkHotkeyAction requestedAction = switch (key) {
 			case C -> BookmarkHotkeyAction.COPY_NAME;
 			case D -> BookmarkHotkeyAction.COPY_OREDICT;
 			case X -> BookmarkHotkeyAction.COPY_ID;
 		};
-		if (!isSupported(availableActions, requestedAction)) {
+		if (!BookmarkHotkeyPlanner.plan(context).contains(requestedAction)) {
 			return Optional.empty();
 		}
 		return Optional.of(requestedAction);
@@ -80,14 +76,13 @@ public final class BookmarkHotkeyRouter {
 		boolean altDown,
 		boolean controlDown
 	) {
-		List<BookmarkHotkeyAvailability> availableActions = BookmarkHotkeyPlanner.plan(context);
 		BookmarkHotkeyAction requestedAction = switch (context.subject()) {
 			case GROUP -> resolveGroupedMouseAction(mouseButton, shiftDown, altDown, controlDown);
 			case DEFAULT_GROUP_CONTROL -> resolveDefaultGroupControlMouseAction(mouseButton, shiftDown, altDown);
 			case EMPTY_GROUP_PANEL -> resolveEmptyGroupPanelMouseAction(mouseButton, shiftDown, altDown);
 			case INGREDIENT, ITEM_BOOKMARK, RECIPE_BOOKMARK -> null;
 		};
-		if (requestedAction == null || !isSupported(availableActions, requestedAction)) {
+		if (requestedAction == null || !BookmarkHotkeyPlanner.plan(context).contains(requestedAction)) {
 			return Optional.empty();
 		}
 		return Optional.of(requestedAction);
@@ -159,10 +154,5 @@ public final class BookmarkHotkeyRouter {
 			case LEFT -> BookmarkHotkeyAction.GROUP_TOGGLE_VIEW_MODE;
 			case RIGHT -> BookmarkHotkeyAction.GROUP_TOGGLE_CRAFTING;
 		};
-	}
-
-	private static boolean isSupported(List<BookmarkHotkeyAvailability> actions, BookmarkHotkeyAction action) {
-		return actions.stream()
-			.anyMatch(availability -> availability.action() == action && availability.support() == BookmarkHotkeySupport.SUPPORTED);
 	}
 }

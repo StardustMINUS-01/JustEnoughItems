@@ -30,6 +30,11 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import mezz.jei.forge.compat.ae2.patternencoding.PacketPatternEncodingResult;
+import mezz.jei.forge.compat.ae2.patternencoding.JeiPatternEncodeEntryResult;
+import mezz.jei.forge.compat.ae2.patternencoding.JeiPatternEncodeEntryStatus;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -95,9 +100,9 @@ public class Ae2RecipeChainPatternEncodingBridge implements mezz.jei.gui.compat.
 	}
 
 	@Override
-	public boolean sendRequests(AbstractContainerMenu menu, List<JeiPatternEncodeRequest> requests) {
+	public SendResult sendRequests(AbstractContainerMenu menu, List<JeiPatternEncodeRequest> requests) {
 		if (requests.isEmpty() || !isPatternEncodingTerminal(menu)) {
-			return false;
+			return SendResult.UNAVAILABLE;
 		}
 		return access.sendRequests(menu, requests);
 	}
@@ -131,7 +136,28 @@ public class Ae2RecipeChainPatternEncodingBridge implements mezz.jei.gui.compat.
 			return false;
 		}
 
-		boolean sendRequests(AbstractContainerMenu menu, List<JeiPatternEncodeRequest> requests);
+		SendResult sendRequests(AbstractContainerMenu menu, List<JeiPatternEncodeRequest> requests);
+	}
+
+	static SendResult convertAndSend(List<JeiPatternEncodeRequest> requests,
+		BiConsumer<List<JeiPatternEncodeRequestWire>, List<JeiPatternEncodeEntryResult>> send,
+		Consumer<PacketPatternEncodingResult> reportInvalid) {
+		List<JeiPatternEncodeRequestWire> converted = new ArrayList<>(requests.size());
+		List<JeiPatternEncodeEntryResult> failures = new ArrayList<>();
+		for (var request : requests) {
+			try {
+				converted.add(DirectAccess.convert(request));
+			} catch (RuntimeException e) {
+				failures.add(new JeiPatternEncodeEntryResult(request.recipeTypeUid(), request.recipeUid(), JeiPatternEncodeEntryStatus.SKIPPED_INVALID_RECIPE));
+				LOGGER.warn("Failed to convert recipe chain pattern request {}", request.recipeUid(), e);
+			}
+		}
+		if (converted.isEmpty()) {
+			reportInvalid.accept(PacketPatternEncodingResult.invalidRecipes(failures));
+			return SendResult.INVALID_RECIPES;
+		}
+		send.accept(converted, failures);
+		return SendResult.SENT;
 	}
 
 	private static final class DirectAccess implements Access {
@@ -163,23 +189,13 @@ public class Ae2RecipeChainPatternEncodingBridge implements mezz.jei.gui.compat.
 		}
 
 		@Override
-		public boolean sendRequests(AbstractContainerMenu menu, List<JeiPatternEncodeRequest> requests) {
-			List<JeiPatternEncodeRequestWire> convertedRequests = new ArrayList<>(requests.size());
-			for (JeiPatternEncodeRequest request : requests) {
-				try {
-					convertedRequests.add(convert(request));
-				} catch (RuntimeException e) {
-					LOGGER.warn("Failed to convert recipe chain pattern request {}", request.recipeUid(), e);
-				}
-			}
-			if (convertedRequests.isEmpty()) {
-				return false;
-			}
-			Internal.getServerConnection().sendPacketToServer(new PacketEncodeRecipeChainPatterns(convertedRequests));
-			return true;
+		public SendResult sendRequests(AbstractContainerMenu menu, List<JeiPatternEncodeRequest> requests) {
+			if (!Internal.getServerConnection().isJeiOnServer())
+				return SendResult.UNAVAILABLE;
+			return convertAndSend(requests, (converted, failures) -> Internal.getServerConnection().sendPacketToServer(new PacketEncodeRecipeChainPatterns(converted, failures)), PacketPatternEncodingResult::show);
 		}
 
-		private JeiPatternEncodeRequestWire convert(JeiPatternEncodeRequest request) {
+		private static JeiPatternEncodeRequestWire convert(JeiPatternEncodeRequest request) {
 			return new JeiPatternEncodeRequestWire(
 				request.recipeTypeUid(),
 				request.recipeUid(),
@@ -194,7 +210,7 @@ public class Ae2RecipeChainPatternEncodingBridge implements mezz.jei.gui.compat.
 			);
 		}
 
-		private List<@Nullable GenericStack> convertStacks(List<@Nullable JeiPatternStack> stacks) {
+		private static List<@Nullable GenericStack> convertStacks(List<@Nullable JeiPatternStack> stacks) {
 			List<@Nullable GenericStack> converted = new ArrayList<>(stacks.size());
 			for (JeiPatternStack stack : stacks) {
 				converted.add(convertStack(stack));
@@ -202,7 +218,7 @@ public class Ae2RecipeChainPatternEncodingBridge implements mezz.jei.gui.compat.
 			return converted;
 		}
 
-		private @Nullable GenericStack convertStack(@Nullable JeiPatternStack stack) {
+		private static @Nullable GenericStack convertStack(@Nullable JeiPatternStack stack) {
 			if (stack == null) {
 				return null;
 			}
@@ -224,7 +240,7 @@ public class Ae2RecipeChainPatternEncodingBridge implements mezz.jei.gui.compat.
 			};
 		}
 
-		private List<JeiPatternCatalystWire> convertCatalysts(List<JeiPatternCatalyst> catalysts) {
+		private static List<JeiPatternCatalystWire> convertCatalysts(List<JeiPatternCatalyst> catalysts) {
 			List<JeiPatternCatalystWire> converted = new ArrayList<>(catalysts.size());
 			for (JeiPatternCatalyst catalyst : catalysts) {
 				GenericStack stack = convertStack(catalyst.stack());

@@ -1,7 +1,4 @@
-import mezz.jei.gradle.externalSourceSetClasspath
 import mezz.jei.gradle.WriteClientOptions
-import net.fabricmc.loom.LoomGradleExtension
-import net.fabricmc.loom.api.mappings.layered.MappingsNamespace
 import mezz.jei.gradle.gradleProperty
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.gradle.api.tasks.testing.logging.TestLogEvent
@@ -40,10 +37,6 @@ repositories {
     }
 }
 
-repositories {
-    google { content { includeModule("com.android.tools", "r8") } }
-}
-
 // gradle.properties
 val curseHomepageUrl = gradleProperty("curseHomepageUrl")
 val curseProjectId = gradleProperty("curseProjectId")
@@ -69,7 +62,6 @@ val mezzConfigApiDependency: String by rootProject.extra
 val mezzConfigFabricDependency: String by rootProject.extra
 val mezzConfigGuiApiDependency: String by rootProject.extra
 val mezzConfigGuiFabricDependency: String by rootProject.extra
-val luceneVersion = gradleProperty("luceneVersion")
 
 // set by ORG_GRADLE_PROJECT_modrinthToken in Jenkinsfile
 val modrinthToken: String? by project
@@ -204,7 +196,6 @@ dependencies {
     )
     compileOnly(mezzConfigApiDependency)
     modLocalRuntime(mezzConfigFabricDependency)
-    include(mezzConfigFabricDependency)
     compileOnly(mezzConfigGuiApiDependency)
     modRuntimeOnly(mezzConfigGuiFabricDependency)
     vanillaDependencyProjects.forEach {
@@ -220,9 +211,6 @@ dependencies {
     }
     changelogHtml(project(":Changelog"))
     changelogMarkdown(project(":Changelog"))
-    modShadeImplementation("org.apache.lucene:lucene-core:${luceneVersion}") {
-        isTransitive = false
-    }
     embeddedLibraries("net.mezzdev:deduplicating-runner:${deduplicatingRunnerVersion}") {
         isTransitive = false
     }
@@ -443,30 +431,10 @@ tasks.named<Jar>("sourcesJar") {
     archiveClassifier.set("sources")
 }
 
-// Shared API annotations are compile-only and absent from the loader runtime classpath.
-val r8Libraries = configurations.create("r8Libraries") {
-    isCanBeConsumed = false
-    isCanBeResolved = true
-}
-dependencies {
-    add(r8Libraries.name, "com.google.code.findbugs:jsr305:3.0.2")
-}
-
-val r8LibraryClasspath = externalSourceSetClasspath(listOf(sourceSets.main.get()))
-    .minus(files(dependencyProjects.map { it.sourceSets.main.get().output }))
-    .minus(embeddedLibraries)
-// ModShade shrinks the remapped jar, so R8 also needs Minecraft's production names.
-val r8MinecraftClasspath = LoomGradleExtension.get(project).getMinecraftJarsCollection(MappingsNamespace.INTERMEDIARY)
-
 // Dependency module descriptors describe their original jars, not the shaded mod.
 modShade.exclude("module-info.class")
 modShade.exclude("META-INF/versions/**/module-info.class")
 val shadedJar = modShade.shadeJar()
-shadedJar.configure {
-    shrink.set(true)
-    shrinkLibraryClasspath.setFrom(r8LibraryClasspath.minus(project.files(configurations)), r8MinecraftClasspath, r8Libraries)
-    shrinkRuleFiles.from(rootProject.layout.projectDirectory.file("config/lucene-r8.pro"))
-}
 val verifyJarModule = tasks.register("verifyJarModule") {
     group = "verification"
     description = "Checks the published mod jar's module metadata."
@@ -556,6 +524,7 @@ publishing {
             artifact(shadedSourcesJar)
 
             val dependencyInfos = listOf(
+                dependencyInfo(mezzConfigFabricDependency) + ("scope" to "runtime"),
                 dependencyInfo(mezzConfigGuiFabricDependency) + ("optional" to "true")
             ) + dependencyProjects.map {
                 mapOf(

@@ -55,6 +55,7 @@ public class IngredientListOverlay implements IIngredientListOverlay, IRecipeFoc
 	private final GuiPropertiesCache<Screen> guiPropertiesCache;
 	private final IngredientGridBackgroundRenderer backgroundRenderer;
 	private final GuiTextFieldFilter searchField;
+	private final ISearchCompletionProvider searchCompletionProvider;
 	private final GuiKeyboardFocus keyboardFocus = new GuiKeyboardFocus();
 	private final GuiEventListener keyboardNavigation;
 	private final SearchInputLayer searchInputLayer;
@@ -84,6 +85,7 @@ public class IngredientListOverlay implements IIngredientListOverlay, IRecipeFoc
 		this.toggleState = toggleState;
 		this.clientConfig = clientConfig;
 
+		this.searchCompletionProvider = searchCompletionProvider;
 		this.searchField = new GuiTextFieldFilter(contents::isEmpty, clientConfig, searchCompletionProvider, keyboardFocus);
 		this.keyboardNavigation = contents.createKeyboardNavigation(this::isListDisplayed);
 		this.searchInputLayer = new SearchInputLayer(this.searchField, this::isSearchDisplayed, () -> {
@@ -91,7 +93,7 @@ public class IngredientListOverlay implements IIngredientListOverlay, IRecipeFoc
 				keyboardFocus.focus(keyboardNavigation);
 			}
 		});
-		this.configButtonController = new ConfigButtonController(this::isSearchDisplayed, this::isListHiddenWhenNotSearching, clientConfig.hideIngredientsWhenNotSearching(), toggleState, keyBindings);
+		this.configButtonController = new ConfigButtonController(this::isSearchDisplayed, this::isListHiddenWhenNotSearching, clientConfig.hideIngredientsWhenNotSearching(), toggleState, keyBindings, this::getConfigButtonArea, this::isQuickConfigAvailable);
 		this.configButton = new IconButton(configButtonController);
 		this.controller = IngredientListOverlayController.create(
 			this.guiPropertiesCache,
@@ -208,6 +210,14 @@ public class IngredientListOverlay implements IIngredientListOverlay, IRecipeFoc
 		return this.searchInputLayer;
 	}
 
+	private ImmutableRect2i getConfigButtonArea() {
+		return configButton.getArea();
+	}
+
+	private boolean isQuickConfigAvailable() {
+		return controller.hasValidScreen() && toggleState.isOverlayEnabled();
+	}
+
 	public void drawScreen(Minecraft minecraft, GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTicks) {
 		drawBackground(guiGraphics);
 		drawForeground(minecraft, guiGraphics, mouseX, mouseY, partialTicks);
@@ -250,8 +260,8 @@ public class IngredientListOverlay implements IIngredientListOverlay, IRecipeFoc
 			this.searchField.drawForeground(guiGraphics, mouseX, mouseY, partialTicks);
 		}
 		if (this.controller.hasValidScreen()) {
+			this.configButton.setForcePressed(configButtonController.isQuickMenuOpen());
 			this.configButton.draw(guiGraphics, mouseX, mouseY, partialTicks);
-
 		}
 		if (this.controller.hasValidScreen() && toggleState.isOverlayEnabled()) {
 			this.lookupHistoryOverlay.draw(minecraft, guiGraphics, mouseX, mouseY, partialTicks);
@@ -337,6 +347,10 @@ public class IngredientListOverlay implements IIngredientListOverlay, IRecipeFoc
 			return this.lookupHistoryOverlay.getDraggableIngredientUnderMouse(mouseX, mouseY);
 		}
 		return Stream.empty();
+	}
+
+	public ISearchCompletionProvider getSearchCompletionProvider() {
+		return searchCompletionProvider;
 	}
 
 	public GuiKeyboardFocus getKeyboardFocus() {

@@ -10,12 +10,14 @@ import mezz.jei.common.input.IGuiInputLayer;
 import mezz.jei.common.input.interaction.IInputInteraction;
 import mezz.jei.common.input.interaction.InputAction;
 import mezz.jei.gui.input.ITextInputHandler;
+import mezz.jei.gui.elements.PopupMenuRenderer;
 import mezz.jei.common.input.UserInput;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 import org.jetbrains.annotations.Nullable;
@@ -28,12 +30,19 @@ final class BookmarkChapterNavigation implements IGuiInputLayer, ITextInputHandl
 	private final Button button = Button.builder(Component.empty(), b -> {}).build();
 	private ImmutableRect2i area = ImmutableRect2i.EMPTY;
 	private ImmutableRect2i menu = ImmutableRect2i.EMPTY;
+	private static final int ROW_HEIGHT = 18;
+	private static final Component RENAME = Component.translatable("gui.jei.bookmark.chapter.rename");
+	private static final Component DELETE = Component.translatable("gui.jei.bookmark.chapter.delete");
+	private ImmutableRect2i actions = ImmutableRect2i.EMPTY;
+	private int actionChapter;
+	private boolean actionOnHeader;
 	private boolean open;
 	private int firstRow;
 	private int observedChapter = -1;
 	private int lastClickedChapter = -1;
 	private long lastClickTime;
 	private boolean lastClickOnHeader;
+	private double lastClickX, lastClickY;
 	private @Nullable EditBox editor;
 	private int editingChapter;
 	private boolean editingHeader;
@@ -49,6 +58,9 @@ final class BookmarkChapterNavigation implements IGuiInputLayer, ITextInputHandl
 	}
 
 	private Component label(BookmarkChapter chapter) {
+		if (chapter.favorites()) {
+			return Component.empty().append(Component.literal("★ ").withStyle(net.minecraft.ChatFormatting.WHITE)).append(chapter.title().isBlank() ? Component.translatable("gui.jei.bookmark.chapter.favorites") : Component.literal(chapter.title()));
+		}
 		return Component.literal(chapter.title());
 	}
 
@@ -64,9 +76,10 @@ final class BookmarkChapterNavigation implements IGuiInputLayer, ITextInputHandl
 			clearFocus();
 			return;
 		}
-		List<BookmarkChapter> chapters = list.getChapters();
-		BookmarkChapter current = chapters.stream().filter(BookmarkChapter::active).findFirst().orElseThrow();
-		setBounds(button, area.x(), area.y(), area.width());
+		BookmarkChapter current = list.getActiveChapter();
+		button.setWidth(area.width());
+		button.setX(area.x());
+		button.setY(area.y());
 		button.setMessage(label(current));
 		if (editor != null && editingHeader) {
 			setBounds(editor, area.x(), area.y(), area.width());
@@ -74,38 +87,62 @@ final class BookmarkChapterNavigation implements IGuiInputLayer, ITextInputHandl
 		} else {
 			button.render(graphics, mouseX, mouseY, partialTicks);
 		}
-		if (!open)
-			return;
 		Minecraft minecraft = Minecraft.getInstance();
-		int rows = Math.min(8, chapters.size() + 1);
+		if (!open && actions.isEmpty()) {
+			if (area.contains(mouseX, mouseY) && editor == null) {
+				graphics.renderTooltip(minecraft.font, Component.translatable("gui.jei.bookmark.chapter.controls"), mouseX, mouseY);
+			}
+			return;
+		}
+		graphics.pose().pushPose();
+		graphics.pose().translate(0, 0, 500);
+		if (open) {
+			drawChapters(graphics, mouseX, mouseY, partialTicks);
+		}
+		if (!actions.isEmpty()) {
+			graphics.pose().translate(0, 0, 1);
+			for (int i = 0; i < 2; i++) {
+				int top = actions.y() + i * ROW_HEIGHT;
+				boolean enabled = i == 0 || list.canDeleteChapter(actionChapter);
+				PopupMenuRenderer.drawRow(graphics, actions, top, ROW_HEIGHT, enabled && actions.contains(mouseX, mouseY) && mouseY >= top && mouseY < top + ROW_HEIGHT);
+				graphics.drawString(minecraft.font, i == 0 ? RENAME : DELETE, actions.x() + 4, top + 5, enabled ? 0xFFFFFFFF : 0xFF888888);
+			}
+			PopupMenuRenderer.drawBorder(graphics, actions);
+		}
+		graphics.pose().popPose();
+	}
+
+	private void drawChapters(GuiGraphics graphics, int mouseX, int mouseY, float partialTicks) {
+		var minecraft = Minecraft.getInstance();
+		var list = overlay.getBookmarkList();
+		List<BookmarkChapter> chapters = list.getChapters();
+		int rows = Math.min(Math.min(8, Math.max(1, minecraft.getWindow().getGuiScaledHeight() / ROW_HEIGHT)), chapters.size() + 1);
 		firstRow = Math.min(firstRow, chapters.size() + 1 - rows);
 		int width = Math.min(Math.max(area.width(), 110), minecraft.getWindow().getGuiScaledWidth());
-		int height = rows * 18;
+		int height = rows * ROW_HEIGHT;
 		int y = area.y() + area.height();
 		if (y + height > minecraft.getWindow().getGuiScaledHeight())
 			y = Math.max(0, area.y() - height);
 		menu = new ImmutableRect2i(Math.min(area.x(), minecraft.getWindow().getGuiScaledWidth() - width), y, width, height);
-		graphics.pose().pushPose();
-		graphics.pose().translate(0, 0, 500);
-		graphics.fill(menu.x(), menu.y(), menu.x() + width, menu.y() + height, 0xFF202020);
+
 		for (int row = 0; row < rows; row++) {
 			int index = firstRow + row;
-			int top = y + row * 18;
-			boolean hovered = menu.contains(mouseX, mouseY) && mouseY >= top && mouseY < top + 18;
-			if (hovered)
-				graphics.fill(menu.x(), top, menu.x() + width, top + 18, 0xFF505050);
-			String text = index == chapters.size() ? "+" : label(chapters.get(index)).getString();
+			int top = y + row * ROW_HEIGHT;
+			boolean hovered = menu.contains(mouseX, mouseY) && mouseY >= top && mouseY < top + ROW_HEIGHT;
+			PopupMenuRenderer.drawRow(graphics, menu, top, ROW_HEIGHT, hovered && actions.isEmpty());
 			if (editor != null && !editingHeader && index < chapters.size() && chapters.get(index).id() == editingChapter) {
 				setBounds(editor, menu.x() + 1, top + 1, width - 2);
 				editor.render(graphics, mouseX, mouseY, partialTicks);
 			} else {
-				graphics.drawString(minecraft.font, minecraft.font.plainSubstrByWidth(text, width - 8), menu.x() + 4, top + 5,
-					index < chapters.size() && chapters.get(index).active() ? 0xFFFFFF55 : 0xFFFFFFFF);
+				Component text = index == chapters.size() ? Component.literal("+") : label(chapters.get(index));
+				int color = index == chapters.size() ? 0xFFFFFFFF : chapters.get(index).favorites() ? 0xFFFFCE70 : chapters.get(index).active() ? 0xFFFFFF55 : 0xFFFFFFFF;
+				var visibleText = Language.getInstance().getVisualOrder(minecraft.font.substrByWidth(text, width - 8));
+				graphics.drawString(minecraft.font, visibleText, menu.x() + 4, top + 5, color);
 			}
-			if (hovered && index == chapters.size())
+			if (hovered && actions.isEmpty() && index == chapters.size())
 				graphics.renderTooltip(minecraft.font, Component.translatable("gui.jei.bookmark.chapter.create"), mouseX, mouseY);
 		}
-		graphics.pose().popPose();
+		PopupMenuRenderer.drawBorder(graphics, menu);
 	}
 
 	@Override
@@ -132,6 +169,9 @@ final class BookmarkChapterNavigation implements IGuiInputLayer, ITextInputHandl
 		BookmarkSortDragState drag = overlay.getSortDragState();
 		if (drag != null && drag.isGroupDrag()) {
 			int group = list.moveGroupToChapter(drag.getSourceGroupId(), id);
+			if (list.getActiveChapterId() != id) {
+				return;
+			}
 			drag.continueGroupDrag(group);
 		} else {
 			list.selectChapter(id);
@@ -144,8 +184,8 @@ final class BookmarkChapterNavigation implements IGuiInputLayer, ITextInputHandl
 
 	@Override
 	public Optional<IInputInteraction> beginInput(Screen screen, UserInput input, IInternalKeyMappings keys) {
-		if (!overlay.isListDisplayed() || editor == null && !open &&
-			(!input.isMouseInput() || !area.contains(input.getMouseX(), input.getMouseY()))
+		if (!overlay.isListDisplayed() || editor == null && !open && actions.isEmpty() &&
+			(!input.isMouseInput() || !containsMouse(input.getMouseX(), input.getMouseY()))
 		) {
 			return Optional.empty();
 		}
@@ -187,19 +227,52 @@ final class BookmarkChapterNavigation implements IGuiInputLayer, ITextInputHandl
 			return;
 		}
 		if (input.getKey().getType() != InputConstants.Type.MOUSE) {
-			if (open && input.getKey().getValue() == GLFW.GLFW_KEY_ESCAPE) {
-				if (!input.isSimulate())
+			if (input.getKey().getValue() == GLFW.GLFW_KEY_ESCAPE && !input.isSimulate()) {
+				if (actions.isEmpty())
 					open = false;
+				else
+					actions = ImmutableRect2i.EMPTY;
 				return;
 			}
 			return;
 		}
 		double x = input.getMouseX(), y = input.getMouseY();
 		int click = input.getKey().getValue();
+		if (!actions.isEmpty()) {
+			var bounds = actions;
+			actions = ImmutableRect2i.EMPTY;
+			if (bounds.contains(x, y) && click == InputConstants.MOUSE_BUTTON_LEFT) {
+				var list = overlay.getBookmarkList();
+				if (y >= bounds.y() + ROW_HEIGHT) {
+					if (list.deleteChapter(actionChapter)) {
+						open = false;
+						observedChapter = -1;
+						overlay.getContents().updateLayout(false);
+						BookmarkOverlay.playClickSound();
+					}
+				} else {
+					var chapters = list.getChapters();
+					for (int i = 0; i < chapters.size(); i++) {
+						if (chapters.get(i).id() == actionChapter) {
+							beginEditing(chapters.get(i), actionOnHeader, i);
+							break;
+						}
+					}
+				}
+			} else if (!bounds.contains(x, y) && !menu.contains(x, y)) {
+				open = false;
+			}
+			return;
+		}
 		boolean header = area.contains(x, y);
 		boolean popup = open && menu.contains(x, y);
-		if (!header && !open)
+		if (!header && !open) {
+			if (click == InputConstants.MOUSE_BUTTON_LEFT && isSecondRowClick(x, y)) {
+				lastClickedChapter = -1;
+				beginEditing(overlay.getBookmarkList().getActiveChapter(), true, -1);
+			}
 			return;
+		}
 		if (!header && !popup) {
 			open = false;
 			return;
@@ -207,15 +280,17 @@ final class BookmarkChapterNavigation implements IGuiInputLayer, ITextInputHandl
 		if (overlay.getSortDragState() != null || overlay.getGroupPanelDrag() != null)
 			return;
 		List<BookmarkChapter> chapters = overlay.getBookmarkList().getChapters();
-		int row = popup ? firstRow + (int) (y - menu.y()) / 18 : -1;
+		int row = popup ? firstRow + (int) (y - menu.y()) / ROW_HEIGHT : -1;
 		BookmarkChapter chapter = row >= 0 && row < chapters.size() ? chapters.get(row) : chapters.stream().filter(BookmarkChapter::active).findFirst().orElseThrow();
 		if (click == InputConstants.MOUSE_BUTTON_RIGHT) {
 			if (row < chapters.size()) {
-				if (overlay.getBookmarkList().deleteChapter(chapter.id())) {
-					observedChapter = -1;
-					overlay.getContents().updateLayout(false);
-					BookmarkOverlay.playClickSound();
-				}
+				var minecraft = Minecraft.getInstance();
+				var window = minecraft.getWindow();
+				int width = Math.min(window.getGuiScaledWidth(), Math.max(minecraft.font.width(RENAME), minecraft.font.width(DELETE)) + 12);
+				actions = new ImmutableRect2i(net.minecraft.util.Mth.clamp((int) x, 0, window.getGuiScaledWidth() - width),
+					net.minecraft.util.Mth.clamp((int) y, 0, Math.max(0, window.getGuiScaledHeight() - ROW_HEIGHT * 2)), width, ROW_HEIGHT * 2);
+				actionOnHeader = header;
+				actionChapter = chapter.id();
 				lastClickedChapter = -1;
 			}
 		} else if (click == InputConstants.MOUSE_BUTTON_LEFT) {
@@ -227,13 +302,14 @@ final class BookmarkChapterNavigation implements IGuiInputLayer, ITextInputHandl
 			}
 			lastClickedChapter = row == chapters.size() ? -1 : chapter.id();
 			lastClickTime = now;
+			lastClickX = x;
+			lastClickY = y;
 			lastClickOnHeader = header;
 			if (header) {
 				open = !open;
 				firstRow = 0;
 			} else if (row >= 0 && row <= chapters.size()) {
 				select(row == chapters.size() ? overlay.getBookmarkList().createChapter() : chapters.get(row).id(), x, y);
-				open = row < chapters.size();
 			}
 		}
 		return;
@@ -243,13 +319,13 @@ final class BookmarkChapterNavigation implements IGuiInputLayer, ITextInputHandl
 	public boolean scroll(double x, double y, double dx, double dy) {
 		if (!overlay.isListDisplayed())
 			return false;
-		if (editor != null)
+		if (editor != null || !actions.isEmpty())
 			return true;
 		if (dy == 0)
 			return false;
 		List<BookmarkChapter> chapters = overlay.getBookmarkList().getChapters();
 		if (open && menu.contains(x, y)) {
-			firstRow = Math.max(0, Math.min(Math.max(0, chapters.size() + 1 - 8), firstRow + (dy > 0 ? -1 : 1)));
+			firstRow = Math.max(0, Math.min(Math.max(0, chapters.size() + 1 - menu.height() / ROW_HEIGHT), firstRow + (dy > 0 ? -1 : 1)));
 			return true;
 		}
 		if (!area.contains(x, y))
@@ -269,12 +345,23 @@ final class BookmarkChapterNavigation implements IGuiInputLayer, ITextInputHandl
 	@Override
 	public void clearFocus() {
 		finishEditing(false);
+		actions = ImmutableRect2i.EMPTY;
 		open = false;
 		lastClickedChapter = -1;
 	}
 
+	private boolean isSecondRowClick(double x, double y) {
+		return !lastClickOnHeader && lastClickedChapter >= 0 && lastClickedChapter == overlay.getBookmarkList().getActiveChapterId() &&
+			net.minecraft.Util.getMillis() - lastClickTime <= 250 && Math.abs(x - lastClickX) < 3 && Math.abs(y - lastClickY) < 3;
+	}
+
 	boolean isMenuHovered(double x, double y) {
-		return overlay.isListDisplayed() && (open || editor != null || area.contains(x, y));
+		return overlay.isListDisplayed() && (open || !actions.isEmpty() || editor != null || area.contains(x, y) || isSecondRowClick(x, y));
+	}
+
+	@Override
+	public boolean hasKeyboardPriority() {
+		return hasKeyboardFocus() || overlay.isListDisplayed() && (open || !actions.isEmpty());
 	}
 
 	@Override
@@ -306,7 +393,7 @@ final class BookmarkChapterNavigation implements IGuiInputLayer, ITextInputHandl
 		editingChapter = chapter.id();
 		editingHeader = header;
 		open = !header;
-		ImmutableRect2i bounds = header ? area : new ImmutableRect2i(menu.x() + 1, menu.y() + (row - firstRow) * 18 + 1, menu.width() - 2, 16);
+		ImmutableRect2i bounds = header ? area : new ImmutableRect2i(menu.x() + 1, menu.y() + (row - firstRow) * ROW_HEIGHT + 1, menu.width() - 2, 16);
 		editor = new EditBox(Minecraft.getInstance().font, bounds.x(), bounds.y(), bounds.width(), bounds.height(), Component.translatable("gui.jei.bookmark.chapter.rename"));
 		editor.setMaxLength(256);
 		editor.setValue(chapter.title());
