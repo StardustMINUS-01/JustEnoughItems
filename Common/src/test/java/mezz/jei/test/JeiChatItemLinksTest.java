@@ -307,6 +307,22 @@ public class JeiChatItemLinksTest {
 		assertTrue(JeiChatRecipeLinks.parse(style).isEmpty());
 	}
 
+	@ParameterizedTest
+	@ValueSource(booleans = {true, false})
+	void questDescriptionResolvesTheSelectedRecipeAndOptionalOutput(boolean includeOutput) {
+		var output = includeOutput ? Optional.of(new IngredientLink("test:material", "with spaces")) : Optional.<IngredientLink>empty();
+		for (String id : new String[]{"test:crafting/plate", "test:press/plate"}) {
+			var link = new JeiChatRecipeLinks.ExactLink(new RecipeLink(ResourceLocation.parse("test:machines"), ResourceLocation.parse(id)), output);
+			Component component = roundTrip(link.createComponent("Plate \"A\""));
+			assertEquals("Plate \"A\"", component.getString());
+			var click = component.getStyle().getClickEvent();
+			assertEquals(ClickEvent.Action.RUN_COMMAND, click.getAction());
+			String prefix = "/" + JeiChatItemLinks.SHOW_RECIPE_COMMAND + " ";
+			assertTrue(click.getValue().startsWith(prefix));
+			assertEquals(Optional.of(link), JeiChatRecipeLinks.parseExactArgument(click.getValue().substring(prefix.length())));
+		}
+	}
+
 	private static Component roundTrip(Component message) {
 		return Component.Serializer.fromJson(Component.Serializer.toJson(message, RegistryAccess.EMPTY), RegistryAccess.EMPTY);
 	}

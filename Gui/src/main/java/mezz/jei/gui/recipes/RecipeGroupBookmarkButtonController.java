@@ -22,6 +22,9 @@ final class RecipeGroupBookmarkButtonController extends RecipeBookmarkButtonCont
 	@Override
 	public void getTooltips(ITooltipBuilder tooltip) {
 		super.getTooltips(tooltip);
+		if (recipeLayout != null) {
+			tooltip.addKeyUsageComponent("jei.tooltip.recipe.copy.link", Internal.getKeyMappings().getRightClick());
+		}
 		if (recipeLayout != null && Internal.getServerConnection().canSendPacket(PacketShareRecipe.TYPE)) {
 			tooltip.addKeyUsageComponent("jei.tooltip.recipe.share", Internal.getKeyMappings().getRightClick());
 		}

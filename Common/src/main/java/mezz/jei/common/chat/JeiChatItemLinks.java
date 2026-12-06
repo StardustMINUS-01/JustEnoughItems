@@ -52,7 +52,7 @@ public final class JeiChatItemLinks {
 	}
 
 	public static String createLinkMarker(ITypedIngredient<?> typedIngredient, IIngredientManager ingredientManager) {
-		return createLinkMarkerInternal(typedIngredient, ingredientManager);
+		return createLinkMarker(createIngredientLink(typedIngredient, ingredientManager));
 	}
 
 	public static Component parse(String rawText) {
@@ -211,14 +211,13 @@ public final class JeiChatItemLinks {
 		return LINK_MARKER_PREFIX + linkText + LINK_MARKER_SUFFIX + " ";
 	}
 
-	private static <T> String createLinkMarkerInternal(ITypedIngredient<T> typedIngredient, IIngredientManager ingredientManager) {
+	public static <T> IngredientLink createIngredientLink(ITypedIngredient<T> typedIngredient, IIngredientManager ingredientManager) {
 		IIngredientType<T> ingredientType = typedIngredient.getType();
 		IIngredientHelper<T> ingredientHelper = ingredientManager.getIngredientHelper(ingredientType);
 		Object uid = ingredientHelper.getUid(typedIngredient, UidContext.Ingredient);
 		String ingredientUid = getIngredientUidString(uid);
 
-		IngredientLink link = new IngredientLink(ingredientType.getUid(), ingredientUid);
-		return createLinkMarker(link);
+		return new IngredientLink(ingredientType.getUid(), ingredientUid);
 	}
 
 	private static <T> Optional<ITypedIngredient<T>> resolveTypedIngredient(

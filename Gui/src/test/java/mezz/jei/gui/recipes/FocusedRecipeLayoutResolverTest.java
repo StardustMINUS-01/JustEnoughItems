@@ -8,6 +8,10 @@ import mezz.jei.api.recipe.IRecipeManager;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import mezz.jei.gui.input.FocusedRecipe;
+import mezz.jei.api.runtime.IJeiRuntime;
+import mezz.jei.api.runtime.IRecipesGui;
+import mezz.jei.common.Internal;
+import mezz.jei.common.chat.JeiChatItemLinkRecipeLookup;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
@@ -60,6 +64,43 @@ class FocusedRecipeLayoutResolverTest {
 		assertEquals(syntheticId, resolver.resolve(oldReference, focuses).orElseThrow().getRecipe());
 		assertEquals(syntheticId, resolver.resolve(new FocusedRecipe(type.getUid(), syntheticId), focuses).orElseThrow().getRecipe());
 		assertTrue(resolver.resolve(new FocusedRecipe(type.getUid(), ResourceLocation.parse("test:missing")), focuses).isEmpty());
+	}
+
+	@Test
+	void exactLinkOpensOnlyTheRequestedRecipeInItsCategory() {
+		RecipeType<String> type = RecipeType.create("test", "press", String.class);
+		IRecipeCategory<String> category = proxy(IRecipeCategory.class, (method, args) -> ResourceLocation.parse((String) args[0]));
+		IRecipeLookup<String> lookup = proxy(IRecipeLookup.class, (method, args) -> Stream.of("test:first", "test:second"));
+		IRecipeManager manager = proxy(IRecipeManager.class, (method, args) -> switch (method) {
+			case "getRecipeType" -> {
+				assertEquals(type.getUid(), args[0]);
+				yield Optional.of(type);
+			}
+			case "getRecipeCategory" -> category;
+			case "createRecipeLookup" -> lookup;
+			default -> throw new AssertionError(method);
+		});
+		var displayed = new AtomicReference<Object>();
+		IRecipesGui gui = proxy(IRecipesGui.class, (method, args) -> {
+			assertEquals("showRecipes", method);
+			assertTrue(args[0] == category);
+			displayed.set(args[1]);
+			return null;
+		});
+		var previous = Internal.getOptionalJeiRuntime();
+		try {
+			Internal.setRuntime(proxy(IJeiRuntime.class, (method, args) -> switch (method) {
+				case "getRecipeManager" -> manager;
+				case "getRecipesGui" -> gui;
+				default -> throw new AssertionError(method);
+			}));
+			for (String target : List.of("test:first", "test:second")) {
+				assertEquals(1, JeiChatItemLinkRecipeLookup.executeShowRecipeCommand("recipe test:press " + target));
+				assertEquals(List.of(target), displayed.get());
+			}
+		} finally {
+			Internal.setRuntime(previous.orElse(null));
+		}
 	}
 
 	@SuppressWarnings("unchecked")
