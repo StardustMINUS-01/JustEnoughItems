@@ -918,5 +918,10 @@
 	"jei.chat.share.too_large": "This ingredient cannot be shared: its data is too large or cannot be encoded.",
 	"key.jei.copyIngredientNbt": "Copy Item NBT Rule",
 	"jei.tooltip.bookmarks.hotkeys.copy_nbt": "Copy item NBT rule",
-	"jei.message.copy.nbt.failure": "Unable to copy an item NBT rule for this ingredient."
+	"jei.message.copy.nbt.failure": "Unable to copy an item NBT rule for this ingredient.",
+  "jei.tree.network_craftable": "Craftable in the AE2 network",
+  "jei.recipe.link.label": "View this recipe",
+  "jei.tooltip.recipe.copy.link": "Shift + %s: Copy recipe link",
+  "jei.message.recipe.link.changed": "This recipe has changed",
+  "jei.message.recipe.link.alternatives": "Other recipes for this output"
 }

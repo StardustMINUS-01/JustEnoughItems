@@ -207,6 +207,9 @@ legacyForge {
 
 	runs {
 		configureEach {
+			if (name.startsWith("client")) {
+				programArguments.addAll("--mixin.config", "jei.forge.mixins.json")
+			}
 			loadedMods.set(setOf(legacyForge.mods.getByName(modId), legacyForge.mods.getByName("${modId}debug")))
 		}
 		create("clientGameTest") {
@@ -296,6 +299,7 @@ tasks.check {
 }
 
 tasks.jar {
+	manifest.attributes("MixinConfigs" to "jei.forge.mixins.json")
 	from(sourceSets.main.get().output)
 	for (p in dependencyProjects) {
 		from(p.sourceSets.main.get().output)

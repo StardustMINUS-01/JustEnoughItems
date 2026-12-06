@@ -100,6 +100,7 @@ public final class RecipeTreeScreen extends Screen {
 	private boolean showDemand = true;
 	private boolean remainingView;
 	private @Nullable Button inventoryViewButton;
+	private final RecipeTreeCraftableItems craftableItems = new RecipeTreeCraftableItems();
 	private final Map<RecipeTreeLayout.Node, StackView<?>> demandStacks = new HashMap<>();
 	private @Nullable RecipeTreeViewState pendingViewState;
 	private int bookmarkRow;
@@ -345,6 +346,7 @@ public final class RecipeTreeScreen extends Screen {
 	}
 
 	private void updateInventory() {
+		craftableItems.clear();
 		inventoryInputs = inventoryProvider.getTreeInventoryInputs(groupId, sourceMenu);
 		if (remainingView) {
 			updateDemands();
@@ -379,6 +381,14 @@ public final class RecipeTreeScreen extends Screen {
 
 	private @Nullable StackView<?> nodeStack(RecipeTreeLayout.Node node) {
 		return showDemand ? demandStacks.get(node) : stacks.get(node.target().index());
+	}
+
+	private boolean isNetworkCraftable(ITypedIngredient<?> ingredient) {
+		if (sourceMenu == null || minecraft.player == null || minecraft.player.containerMenu != sourceMenu) {
+			craftableItems.clear();
+			return false;
+		}
+		return ingredient.getItemStack().filter(stack -> craftableItems.contains(sourceMenu, stack)).isPresent();
 	}
 
 	private void updateSearch() {
@@ -743,6 +753,9 @@ public final class RecipeTreeScreen extends Screen {
 				preview = new FocusedRecipeLayoutResolver(runtime.getRecipeManager())
 					.resolve(new FocusedRecipe(metadata.recipeTypeUid(), metadata.recipeUid()), runtime.getJeiHelpers().getFocusFactory().getEmptyFocusGroup())
 					.map(layout -> new RecipeTreePreview(layout, node.slots(), ingredients, previousChoices)).orElse(null);
+				if (preview != null) {
+					preview.setNetworkCraftablePredicate(this::isNetworkCraftable);
+				}
 			}
 		}
 		selected = node;
@@ -1087,6 +1100,9 @@ public final class RecipeTreeScreen extends Screen {
 		private StackView<T> withAmount(long amount) { return new StackView<>(this, amount); }
 
 		private void draw(GuiGraphics graphics, int x, int y) {
+			if (isNetworkCraftable(typed)) {
+				graphics.fill(x, y, x + 16, y + 16, RecipeTreePreview.NETWORK_CRAFTABLE_BACKGROUND);
+			}
 			graphics.pose().pushPose();
 			graphics.pose().translate(x, y, 0);
 			float size = 16f / Math.max(1, Math.max(renderer.getWidth(), renderer.getHeight()));
@@ -1111,6 +1127,9 @@ public final class RecipeTreeScreen extends Screen {
 			JeiTooltip tooltip = new JeiTooltip();
 			tooltip.setIngredient(typed);
 			renderer.getTooltip(tooltip, tooltipIngredient, minecraft.options.advancedItemTooltips ? TooltipFlag.ADVANCED : TooltipFlag.NORMAL);
+			if (isNetworkCraftable(typed)) {
+				tooltip.add(Component.translatable("jei.tree.network_craftable").withStyle(ChatFormatting.AQUA));
+			}
 			tooltip.add(Component.translatable("jei.tree.amount", amountText).withStyle(ChatFormatting.GRAY));
 			if (nonConsumable) {
 				tooltip.add(Component.translatable("jei.tree.non_consumable").withStyle(ChatFormatting.YELLOW));

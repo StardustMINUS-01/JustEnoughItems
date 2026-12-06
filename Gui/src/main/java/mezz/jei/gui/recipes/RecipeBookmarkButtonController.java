@@ -39,6 +39,7 @@ public class RecipeBookmarkButtonController implements IIconButtonController {
 			tooltip.addKeyUsageComponent("jei.tooltip.recipe.share", Internal.getKeyMappings().getRightClick());
 		}
 		if (recipeBookmark != null) {
+			tooltip.addKeyUsageComponent("jei.tooltip.recipe.copy.link", Internal.getKeyMappings().getRightClick());
 			if (bookmarks.contains(recipeBookmark)) {
 				tooltip.add(Component.translatable("jei.tooltip.bookmarks.recipe.remove"));
 			} else {

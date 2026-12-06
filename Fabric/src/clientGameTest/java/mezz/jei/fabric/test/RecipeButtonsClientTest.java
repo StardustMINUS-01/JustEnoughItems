@@ -1,5 +1,8 @@
 package mezz.jei.fabric.test;
 
+import mezz.jei.gui.recipes.filtering.RecipeFilterMenu;
+import mezz.jei.common.util.ImmutableRect2i;
+import mezz.jei.test.client.ExactRecipeLinkClientTest;
 import com.mojang.blaze3d.platform.InputConstants;
 import mezz.jei.api.constants.RecipeTypes;
 import mezz.jei.api.gui.IRecipeLayoutDrawable;
@@ -18,9 +21,10 @@ import mezz.jei.common.gui.JeiTooltip;
 import mezz.jei.common.gui.elements.DrawableBlank;
 import mezz.jei.common.util.ReflectionUtil;
 import mezz.jei.fabric.test.mixin.MouseHandlerAccessor;
-import mezz.jei.gui.recipes.IRecipeLayoutWithButtons;
+import mezz.jei.test.client.RecipeScreenTestUtil;
 import mezz.jei.gui.overlay.bookmarks.BookmarkOverlay;
-import mezz.jei.gui.recipes.RecipeGuiLayouts;
+import mezz.jei.gui.recipes.RecipeGuiTabs;
+import net.minecraft.client.gui.GuiGraphics;
 import mezz.jei.gui.recipes.RecipesGui;
 import net.mezzdev.config.api.value.IConfigValue;
 import net.minecraft.client.Screenshot;
@@ -70,7 +74,10 @@ final class RecipeButtonsClientTest {
 				});
 				waitTicks(3);
 				assertBookmarkUsesHoveredOutput(cleanup);
+				assertFilterBlocksIngredientHover();
+				assertFilterBlocksCategoryTooltip();
 				assertRecipeButtons(category);
+				ClientTestUtil.runOnClient(ExactRecipeLinkClientTest::run);
 			} finally {
 				releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
 				FabricClientTestInput.releaseKey(InputConstants.KEY_LSHIFT);
@@ -82,6 +89,49 @@ final class RecipeButtonsClientTest {
 				});
 			}
 		}
+	}
+
+	private static void assertFilterBlocksIngredientHover() {
+		ClientTestUtil.runOnClient(client -> {
+			var gui = gui();
+			var area = visibleLayouts().get(0).getRect();
+			int x = area.getX() + 56, y = area.getY() + 8;
+			var menu = new ReflectionUtil().getFieldWithClass(gui, RecipeFilterMenu.class).findFirst().orElseThrow();
+			check(gui.getIngredientUnderMouse(x, y).findAny().isPresent(), "Expected a visible output slot");
+			menu.open(new ImmutableRect2i(x - 2, y - 2, 1, 1));
+			try {
+				gui.mouseMoved(x, y);
+				check(gui.getIngredientUnderMouse(x, y).findAny().isEmpty(), "The menu must mask the underlying ingredient");
+				check(gui.getRecipeLayoutUnderMouse(x, y).isEmpty(), "The menu must mask the underlying recipe");
+			} finally {
+				menu.resetInput();
+			}
+			check(gui.getIngredientUnderMouse(x, y).findAny().isPresent(), "Closing the menu must restore the slot");
+		});
+	}
+
+	private static void assertFilterBlocksCategoryTooltip() {
+		ClientTestUtil.runOnClient(client -> {
+			var gui = gui();
+			var tabs = new ReflectionUtil().getFieldWithClass(gui, RecipeGuiTabs.class).findFirst().orElseThrow();
+			var topBar = tabs.getTopBarArea();
+			int x = topBar.x() + 8;
+			int y = topBar.y() + topBar.height() + 8;
+			check(tabs.getCategoryUnderMouse(x, y).isPresent(), "Expected a category tab at the test position");
+			var graphics = new GuiGraphics(client, client.renderBuffers().bufferSource());
+			Runnable render = () -> gui.render(graphics, x, y, 0);
+			var original = TooltipBoundsCapture.capture(render);
+			check(!original.isEmpty(), "Hovering the uncovered category tab must show its tooltip");
+
+			var menu = new ReflectionUtil().getFieldWithClass(gui, RecipeFilterMenu.class).findFirst().orElseThrow();
+			menu.open(new ImmutableRect2i(x - 2, y - 2, 1, 1));
+			try {
+				check(TooltipBoundsCapture.capture(render).isEmpty(), "The covered tab must not draw a tooltip");
+			} finally {
+				menu.resetInput();
+			}
+			check(original.equals(TooltipBoundsCapture.capture(render)), "Closing the menu must restore the category tooltip");
+		});
 	}
 
 	private static void assertBookmarkUsesHoveredOutput(List<Runnable> cleanup) {
@@ -348,12 +398,7 @@ final class RecipeButtonsClientTest {
 	}
 
 	private static List<IRecipeLayoutDrawable<?>> visibleLayouts() {
-		RecipeGuiLayouts layouts = new ReflectionUtil().getFieldWithClass(gui(), RecipeGuiLayouts.class).findFirst().orElseThrow();
-		List<?> entries = new ReflectionUtil().getFieldWithClass(layouts, List.class).findFirst().orElseThrow();
-		List<IRecipeLayoutDrawable<?>> result = new ArrayList<>();
-		for (Object entry : entries) {
-			result.add(((IRecipeLayoutWithButtons<?>) entry).getRecipeLayout());
-		}
+		var result = RecipeScreenTestUtil.getVisibleLayouts(gui());
 		check(result.size() == 2, "Both button test recipes must be visible");
 		return result;
 	}

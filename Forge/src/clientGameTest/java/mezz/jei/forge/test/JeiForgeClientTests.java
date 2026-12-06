@@ -1,5 +1,6 @@
 package mezz.jei.forge.test;
 
+import mezz.jei.test.client.ExactRecipeLinkClientTest;
 import mezz.jei.api.constants.RecipeTypes;
 import mezz.jei.common.Internal;
 import mezz.jei.test.client.ExternalServerClient;
@@ -184,6 +185,7 @@ public final class JeiForgeClientTests {
 					access -> access.registryOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT).createWorldDimensions());
 			});
 			assertRegistration(1, true);
+			ForgeClientTestUtil.run(ExactRecipeLinkClientTest::run);
 			FakeMenuClientTest.run(ForgeClientTestUtil::run, condition -> ForgeClientTestUtil.waitUntil(
 				() -> ForgeClientTestUtil.compute(condition::test), "Timed out waiting for fake-menu player replacement"
 			));

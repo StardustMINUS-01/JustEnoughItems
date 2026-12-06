@@ -1,5 +1,6 @@
 package mezz.jei.gui.recipes;
 
+import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.gui.IRecipeLayoutDrawable;
 import mezz.jei.api.gui.ingredient.IRecipeSlotView;
 import mezz.jei.api.ingredients.ITypedIngredient;
@@ -19,11 +20,16 @@ import mezz.jei.common.input.IInputTarget;
 import mezz.jei.common.input.UserInput;
 import mezz.jei.common.input.interaction.IInputInteraction;
 import mezz.jei.common.input.interaction.InputAction;
+import mezz.jei.common.chat.JeiChatItemLinks;
+import mezz.jei.gui.input.InputModifiers;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.Rect2i;
 
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -101,7 +107,13 @@ final class RecipeLayoutWithExtras<R> implements IRecipeLayoutWithButtons<R> {
 			inputHandlers.add(new IInputTarget() {
 				@Override
 				public Optional<IInputInteraction> beginInput(Screen screen, UserInput input, IInternalKeyMappings keyBindings) {
-					if (input.is(keyBindings.getRightClick()) && bookmarkButtonIsMouseOver.test(input.getMouseX(), input.getMouseY())) {
+					if (!bookmarkButton.isMouseOver(input.getMouseX(), input.getMouseY())) {
+						return Optional.empty();
+					}
+					if (input.ifMouseEvent((x, y, button) -> button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) && InputModifiers.hasShift(input)) {
+						return Optional.of(InputAction.run(RecipeLayoutWithExtras.this::copyRecipeLink).within(bookmarkButton::isMouseOver));
+					}
+					if (input.is(keyBindings.getRightClick())) {
 						return Optional.of(new InputAction(RecipeLayoutWithExtras.this::shareRecipe).within(bookmarkButton::isMouseOver));
 					}
 					return Optional.empty();
@@ -128,11 +140,29 @@ final class RecipeLayoutWithExtras<R> implements IRecipeLayoutWithButtons<R> {
 		return delegate.createUserInputHandler(inputHandlers);
 	}
 
+	private void copyRecipeLink() {
+		Minecraft client = Minecraft.getInstance();
+		if (recipeBookmark == null || client.level == null) {
+			return;
+		}
+		var output = recipeBookmark.getDisplayRole() == RecipeIngredientRole.OUTPUT
+			? Optional.of(JeiChatItemLinks.createIngredientLink(recipeBookmark.getRecipeOutput(), Internal.getJeiRuntime().getIngredientManager()))
+			: Optional.<JeiChatItemLinks.IngredientLink>empty();
+		var link = new JeiChatRecipeLinks.ExactLink(getRecipeLink(recipeBookmark), output);
+		Component component = link.createComponent(Component.translatable("jei.recipe.link.label").getString());
+		client.keyboardHandler.setClipboard(Component.Serializer.toJson(component));
+		JeiClientSoundUtil.playClickSound();
+	}
+
+	private JeiChatRecipeLinks.RecipeLink getRecipeLink(RecipeBookmark<?, ?> bookmark) {
+		return new JeiChatRecipeLinks.RecipeLink(recipeLayout.getRecipeCategory().getRecipeType().getUid(), bookmark.getRecipeUid());
+	}
+
 	private void shareRecipe(UserInput input) {
 		if (input.isSimulate() || recipeBookmark == null || !Internal.getServerConnection().canShareChat()) {
 			return;
 		}
-		var recipe = new JeiChatRecipeLinks.RecipeLink(recipeLayout.getRecipeCategory().getRecipeType().getUid(), recipeBookmark.getRecipeUid());
+		var recipe = getRecipeLink(recipeBookmark);
 		if (recipe.recipeType().toString().length() > JeiChatRecipeLinks.MAX_ID_LENGTH || recipe.recipeId().toString().length() > JeiChatRecipeLinks.MAX_ID_LENGTH) {
 			return;
 		}

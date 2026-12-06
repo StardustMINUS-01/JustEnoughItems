@@ -30,6 +30,34 @@ public final class JeiChatRecipeLinks {
 		);
 	}
 
+	public static final String EXACT_PREFIX = "recipe ";
+
+	public record ExactLink(RecipeLink recipe, Optional<JeiChatItemLinks.IngredientLink> output) {
+		public Component createComponent(String label) {
+			String command = "/" + JeiChatItemLinks.SHOW_RECIPE_COMMAND + " " + EXACT_PREFIX + recipe.recipeType() + " " + recipe.recipeId() +
+				output.map(link -> " " + JeiChatItemLinks.createCommandArgument(link)).orElse("");
+			return Component.literal(label).withStyle(style -> style.withColor(ChatFormatting.AQUA).withUnderlined(true)
+				.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command)));
+		}
+	}
+
+	public static Optional<ExactLink> parseExactArgument(String argument) {
+		if (!argument.startsWith(EXACT_PREFIX)) {
+			return Optional.empty();
+		}
+		String[] parts = argument.substring(EXACT_PREFIX.length()).split(" ", 3);
+		if (parts.length < 2 || parts[0].isEmpty() || parts[1].isEmpty()) {
+			return Optional.empty();
+		}
+		ResourceLocation type = ResourceLocation.tryParse(parts[0]);
+		ResourceLocation id = ResourceLocation.tryParse(parts[1]);
+		if (type == null || id == null) {
+			return Optional.empty();
+		}
+		var output = parts.length == 3 ? JeiChatItemLinks.parseCommandArgument(parts[2]) : Optional.<JeiChatItemLinks.IngredientLink>empty();
+		return Optional.of(new ExactLink(new RecipeLink(type, id), output));
+	}
+
 	public static Optional<RecipeLink> parse(@Nullable Style style) {
 		if (style == null) {
 			return Optional.empty();

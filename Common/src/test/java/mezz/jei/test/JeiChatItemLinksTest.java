@@ -14,6 +14,11 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import mezz.jei.common.chat.JeiChatRecipeLinks;
+import mezz.jei.common.chat.JeiChatRecipeLinks.RecipeLink;
+import net.minecraft.resources.ResourceLocation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -49,6 +54,22 @@ public class JeiChatItemLinksTest {
 		assertTrue(mezz.jei.common.chat.JeiChatRecipeLinks.parse(plain.getStyle()).isEmpty());
 		assertFalse(Component.Serializer.toJson(plain).contains("jei_internal"));
 		assertTrue(mezz.jei.common.chat.JeiChatRecipeLinks.parse(link.getStyle().withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "jei_internal_recipe minecraft:crafting invalid:id extra"))).isEmpty());
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {true, false})
+	void questDescriptionResolvesTheSelectedRecipeAndOptionalOutput(boolean includeOutput) {
+		var output = includeOutput ? Optional.of(new IngredientLink("test:material", "with spaces")) : Optional.<IngredientLink>empty();
+		for (String id : new String[]{"test:crafting/plate", "test:press/plate"}) {
+			var link = new JeiChatRecipeLinks.ExactLink(new RecipeLink(new ResourceLocation("test:machines"), new ResourceLocation(id)), output);
+			Component component = Component.Serializer.fromJson(Component.Serializer.toJson(link.createComponent("Plate \"A\"")));
+			assertEquals("Plate \"A\"", component.getString());
+			var click = component.getStyle().getClickEvent();
+			assertEquals(ClickEvent.Action.RUN_COMMAND, click.getAction());
+			String prefix = "/" + JeiChatItemLinks.SHOW_RECIPE_COMMAND + " ";
+			assertTrue(click.getValue().startsWith(prefix));
+			assertEquals(Optional.of(link), JeiChatRecipeLinks.parseExactArgument(click.getValue().substring(prefix.length())));
+		}
 	}
 
 	@BeforeAll

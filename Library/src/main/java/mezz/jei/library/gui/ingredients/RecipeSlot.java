@@ -41,9 +41,11 @@ import org.jetbrains.annotations.Unmodifiable;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.ToIntFunction;
+import mezz.jei.common.gui.IRecipeSlotBackgroundInternal;
 import java.util.stream.Stream;
 
-public class RecipeSlot implements IRecipeSlotView, IRecipeSlotDrawable, IRecipeSlotCandidateView {
+public class RecipeSlot implements IRecipeSlotView, IRecipeSlotDrawable, IRecipeSlotCandidateView, IRecipeSlotBackgroundInternal {
 	private static final int SLOT_FOREGROUND_Z = 200;
 
 	private final RecipeIngredientRole role;
@@ -51,6 +53,7 @@ public class RecipeSlot implements IRecipeSlotView, IRecipeSlotDrawable, IRecipe
 	private final ICycler cycler;
 	private final List<IRecipeSlotRichTooltipCallback> tooltipCallbacks;
 	private final @Nullable RendererOverrides rendererOverrides;
+	private @Nullable ToIntFunction<ITypedIngredient<?>> ingredientBackgroundColor;
 	private final @Nullable OffsetDrawable background;
 	private final @Nullable IDrawable overlay;
 	private final @Nullable String slotName;
@@ -326,6 +329,11 @@ public class RecipeSlot implements IRecipeSlotView, IRecipeSlotDrawable, IRecipe
 	}
 
 	@Override
+	public void setIngredientBackgroundColor(ToIntFunction<ITypedIngredient<?>> color) {
+		this.ingredientBackgroundColor = color;
+	}
+
+	@Override
 	public void draw(GuiGraphics guiGraphics, boolean hovered) {
 		final int x = this.rect.getX();
 		final int y = this.rect.getY();
@@ -337,6 +345,14 @@ public class RecipeSlot implements IRecipeSlotView, IRecipeSlotDrawable, IRecipe
 		RenderSystem.enableBlend();
 
 		Optional<ITypedIngredient<?>> displayedIngredient = getDisplayedIngredient();
+		if (ingredientBackgroundColor != null) {
+			displayedIngredient.ifPresent(ingredient -> {
+				int color = ingredientBackgroundColor.applyAsInt(ingredient);
+				if (color != 0) {
+					guiGraphics.fill(x, y, x + rect.getWidth(), y + rect.getHeight(), color);
+				}
+			});
+		}
 		displayedIngredient.ifPresent(ingredient -> drawIngredient(guiGraphics, ingredient, x, y));
 
 		if (overlay != null) {

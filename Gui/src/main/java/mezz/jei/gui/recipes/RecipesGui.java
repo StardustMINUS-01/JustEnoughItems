@@ -66,6 +66,7 @@ import mezz.jei.gui.favorites.FavoriteRecipeInputs;
 import mezz.jei.gui.favorites.FavoriteRecipeStore;
 import mezz.jei.gui.favorites.FavoriteTreeBookmarkWriter;
 import mezz.jei.gui.favorites.preferences.RecipePreferenceRules;
+import mezz.jei.gui.input.GuiHoverUtil;
 import mezz.jei.gui.input.FocusedRecipe;
 import mezz.jei.common.input.IGuiInputLayer;
 import mezz.jei.gui.elements.ResizeDrag;
@@ -457,7 +458,10 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 		if (minecraft == null) {
 			return;
 		}
-		super.render(guiGraphics, mouseX, mouseY, partialTicks);
+		boolean blocked = blocksRecipeHover(mouseX, mouseY);
+		var backgroundMouse = GuiHoverUtil.backgroundMouse(blocked, mouseX, mouseY);
+		int backgroundX = backgroundMouse.x(), backgroundY = backgroundMouse.y();
+		super.render(guiGraphics, backgroundX, backgroundY, partialTicks);
 		// The screen background has already been drawn, followed by the JEI overlay hook.
 		// Another background pass here would darken the overlay controls.
 		RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
@@ -493,13 +497,13 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 			StringUtil.drawCenteredStringWithShadow(guiGraphics, font, pageString, pageArea, JeiGuiColors.getColor(GuiColor.PAGE_NAVIGATION_TEXT));
 		}
 
-		nextRecipeCategory.draw(guiGraphics, mouseX, mouseY, partialTicks);
-		previousRecipeCategory.draw(guiGraphics, mouseX, mouseY, partialTicks);
+		nextRecipeCategory.draw(guiGraphics, backgroundX, backgroundY, partialTicks);
+		previousRecipeCategory.draw(guiGraphics, backgroundX, backgroundY, partialTicks);
 		if (!logic.isScrolling()) {
-			nextPage.draw(guiGraphics, mouseX, mouseY, partialTicks);
-			previousPage.draw(guiGraphics, mouseX, mouseY, partialTicks);
+			nextPage.draw(guiGraphics, backgroundX, backgroundY, partialTicks);
+			previousPage.draw(guiGraphics, backgroundX, backgroundY, partialTicks);
 		}
-		this.scrollbar.draw(guiGraphics, mouseX, mouseY);
+		this.scrollbar.draw(guiGraphics, backgroundX, backgroundY);
 
 		// 1.21.1 parity: re-evaluate the pinned tooltip every frame, so it closes when the pin key
 		// is released without the mouse having to move first.
@@ -508,14 +512,14 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 		Optional<IRecipeLayoutDrawable<?>> hoveredRecipeLayout = Optional.empty();
 		Optional<IRecipeSlotDrawable> hoveredRecipeCatalyst = Optional.empty();
 		if (logic.hasRecipeResults()) {
-			hoveredRecipeLayout = this.layouts.draw(guiGraphics, mouseX, mouseY);
-			optionButtons.draw(guiGraphics, mouseX, mouseY, partialTicks);
-			hoveredRecipeCatalyst = recipeCatalysts.draw(guiGraphics, mouseX, mouseY);
+			hoveredRecipeLayout = this.layouts.draw(guiGraphics, backgroundX, backgroundY);
+			optionButtons.draw(guiGraphics, backgroundX, backgroundY, partialTicks);
+			hoveredRecipeCatalyst = recipeCatalysts.draw(guiGraphics, backgroundX, backgroundY);
 		} else {
 			drawEmptyRecipeResults(guiGraphics);
 		}
 
-		recipeGuiTabs.draw(minecraft, guiGraphics, mouseX, mouseY, partialTicks);
+		recipeGuiTabs.draw(minecraft, guiGraphics, backgroundX, backgroundY, partialTicks);
 		filterModeButton.draw(guiGraphics, mouseX, mouseY, partialTicks);
 		recipeSearchField.render(guiGraphics, mouseX, mouseY, partialTicks);
 		if (!filterMenu.isOpen()) {
@@ -530,19 +534,19 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 			guiGraphics.fill(x, y, x + width, y + 2, 0x443399FF);
 			guiGraphics.fill(x + Math.max(0, offset), y, x + Math.min(width, offset + segment), y + 2, 0xFF3399FF);
 		}
-		backNavigation.drawTooltips(guiGraphics, mouseX, mouseY);
-		forwardNavigation.drawTooltips(guiGraphics, mouseX, mouseY);
+		backNavigation.drawTooltips(guiGraphics, backgroundX, backgroundY);
+		forwardNavigation.drawTooltips(guiGraphics, backgroundX, backgroundY);
 
-		if (!filterMenu.isOpen() && !interactiveIngredientTooltipController.isVisible()) {
+		if (!blocked && !interactiveIngredientTooltipController.isVisible()) {
 			this.layouts.drawTooltips(guiGraphics, mouseX, mouseY);
 		}
 
-		if (logic.hasRecipeResults()) {
+		if (!blocked && logic.hasRecipeResults()) {
 			optionButtons.drawTooltips(guiGraphics, mouseX, mouseY);
 		}
 		RenderSystem.disableBlend();
 
-		if (!filterMenu.isOpen() && !interactiveIngredientTooltipController.isVisible()) {
+		if (!blocked && !interactiveIngredientTooltipController.isVisible()) {
 			hoveredRecipeLayout.ifPresent(l -> l.drawOverlays(guiGraphics, mouseX, mouseY));
 			hoveredRecipeCatalyst.ifPresent(h -> {
 				h.drawTooltip(guiGraphics, mouseX, mouseY);
@@ -551,7 +555,7 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 
 		RenderSystem.enableDepthTest();
 
-		if (!interactiveIngredientTooltipController.isVisible() && recipeCategoryTitle.isMouseOver(mouseX, mouseY)) {
+		if (!blocked && !interactiveIngredientTooltipController.isVisible() && recipeCategoryTitle.isMouseOver(mouseX, mouseY)) {
 			JeiTooltip tooltip = new JeiTooltip();
 			recipeCategoryTitle.getTooltip(tooltip);
 			if (!logic.hasAllCategories()) {
@@ -644,6 +648,9 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 
 	@Override
 	public Stream<IClickableIngredientInternal<?>> getIngredientUnderMouse(double mouseX, double mouseY) {
+		if (blocksRecipeHover(mouseX, mouseY)) {
+			return Stream.empty();
+		}
 		if (interactiveIngredientTooltipController.isVisible()) {
 			return interactiveIngredientTooltipController.getIngredientUnderMouse(mouseX, mouseY);
 		}
@@ -684,15 +691,20 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 	@Override
 	public void mouseMoved(double mouseX, double mouseY) {
 		updateInteractiveIngredientTooltip(mouseX, mouseY);
-		layouts.mouseMoved(mouseX, mouseY);
+		var mouse = GuiHoverUtil.backgroundMouse(blocksRecipeHover(mouseX, mouseY), (int) mouseX, (int) mouseY);
+		layouts.mouseMoved(mouse.x(), mouse.y());
+	}
+
+	private boolean blocksRecipeHover(double mouseX, double mouseY) {
+		return filterMenu.isOpen() || recipeSearchField.isCompletionMouseOver(mouseX, mouseY) || recipeGuiTabs.getTopBarControlsArea().contains(mouseX, mouseY);
 	}
 
 	private void updateInteractiveIngredientTooltip(double mouseX, double mouseY) {
-		if (!keyBindings.getPauseRecipeCycling().isDown()) {
+		if (blocksRecipeHover(mouseX, mouseY) || !keyBindings.getPauseRecipeCycling().isDown()) {
 			interactiveIngredientTooltipController.hide();
 			return;
 		}
-		if (!filterMenu.isOpen() && !interactiveIngredientTooltipController.isVisible()) {
+		if (!interactiveIngredientTooltipController.isVisible()) {
 			openInteractiveIngredientTooltip(mouseX, mouseY);
 		}
 	}
@@ -928,9 +940,7 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 	}
 
 	public Optional<IRecipeLayoutWithButtons<?>> getRecipeLayoutUnderMouse(double mouseX, double mouseY) {
-		if (!isOpen() || filterMenu.isOpen() || recipeSearchField.isCompletionMouseOver(mouseX, mouseY) ||
-			recipeGuiTabs.getTopBarControlsArea().contains(mouseX, mouseY) || interactiveIngredientTooltipController.containsMouse(mouseX, mouseY)
-		) {
+		if (!isOpen() || blocksRecipeHover(mouseX, mouseY) || interactiveIngredientTooltipController.containsMouse(mouseX, mouseY)) {
 			return Optional.empty();
 		}
 		return layouts.getRecipeLayoutUnderMouse(mouseX, mouseY);
@@ -1215,7 +1225,7 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 	}
 
 	public boolean bookmarkRecipeUnderMouse(UserInput input, boolean preserveAmount) {
-		return isOpen() && !filterMenu.isOpen() && layouts.bookmarkRecipeUnderMouse(input, preserveAmount);
+		return isOpen() && !blocksRecipeHover(input.getMouseX(), input.getMouseY()) && layouts.bookmarkRecipeUnderMouse(input, preserveAmount);
 	}
 
 	record RecipeLayoutForkExtras(

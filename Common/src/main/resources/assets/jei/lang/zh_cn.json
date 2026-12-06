@@ -554,5 +554,10 @@
 	"key.jei.copyIngredientNbt": "复制物品 NBT 规则",
 	"jei.tooltip.bookmarks.hotkeys.copy_nbt": "复制物品 NBT 规则",
 	"jei.message.copy.nbt.failure": "无法为该材料复制物品 NBT 规则。",
-	"key.jei.showBookmarkTooltipFeatures": "显示书签详情"
+	"key.jei.showBookmarkTooltipFeatures": "显示书签详情",
+  "jei.tree.network_craftable": "AE2 网络可合成",
+  "jei.recipe.link.label": "查看这条配方",
+  "jei.tooltip.recipe.copy.link": "Shift + %s：复制配方链接",
+  "jei.message.recipe.link.changed": "这条配方已变更",
+  "jei.message.recipe.link.alternatives": "查看该产物的其他配方"
 }
