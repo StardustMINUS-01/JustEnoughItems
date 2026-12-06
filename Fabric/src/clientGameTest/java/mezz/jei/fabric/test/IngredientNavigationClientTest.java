@@ -1,11 +1,15 @@
 package mezz.jei.fabric.test;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import mezz.jei.common.Internal;
 import mezz.jei.common.config.IngredientGridNavigationMode;
 import mezz.jei.common.config.NavigationVisibility;
 import mezz.jei.common.gui.elements.Scrollbar;
 import mezz.jei.common.util.ImmutableRect2i;
 import mezz.jei.common.util.ReflectionUtil;
+import mezz.jei.gui.PageNavigation;
+import mezz.jei.gui.collapsible.CollapsibleManager;
+import mezz.jei.gui.elements.IconButton;
 import mezz.jei.gui.overlay.ingredients.IIngredientGridSource;
 import mezz.jei.gui.overlay.ingredients.IIngredientListOverlayContents;
 import mezz.jei.gui.overlay.ingredients.IngredientGrid;
@@ -51,6 +55,9 @@ final class IngredientNavigationClientTest {
 				});
 				for (IngredientGridNavigationMode mode : IngredientGridNavigationMode.values()) {
 					assertSearchUpdatesNavigation(mode);
+					if (mode == IngredientGridNavigationMode.PAGED) {
+						assertGroupAndPageButtons();
+					}
 				}
 			} finally {
 				ClientTestUtil.runOnClient(client -> {
@@ -122,11 +129,63 @@ final class IngredientNavigationClientTest {
 				ClientTestUtil.computeOnClient(client -> getNavigationState(mode)));
 	}
 
-	private static NavigationState getNavigationState(IngredientGridNavigationMode mode) {
-		ReflectionUtil reflection = new ReflectionUtil();
-		IngredientGridWithNavigation contents = (IngredientGridWithNavigation) reflection.getFieldWithClass(
+	private static void assertGroupAndPageButtons() {
+		var context = new FabricClientTestContext();
+		var reflection = new ReflectionUtil();
+		var contents = context.computeOnClient(client -> getContents(reflection));
+		var source = context.computeOnClient(client -> reflection.getFieldWithClass(contents, IIngredientGridSource.class).findFirst().orElseThrow());
+		var manager = context.computeOnClient(client -> reflection.getFieldWithClass(source, CollapsibleManager.class).findFirst().orElseThrow());
+		var original = context.computeOnClient(client -> manager.state().toMap());
+		var groupButton = context.computeOnClient(client -> {
+			var navigation = reflection.getFieldWithClass(contents, PageNavigation.class).findFirst().orElseThrow();
+			return reflection.getFieldWithClass(navigation, IconButton.class).map(IconButton::getArea)
+				.filter(area -> !area.isEmpty() && !area.equals(contents.getNextPageButtonArea()) && !area.equals(contents.getBackButtonArea()))
+				.findFirst().orElseThrow(() -> new AssertionError("Missing ingredient group button"));
+		});
+		try {
+			context.runOnClient(client -> manager.toggleAll(false));
+			int collapsed = context.computeOnClient(client -> source.getElements().size());
+			click(context, groupButton, InputConstants.MOUSE_BUTTON_LEFT);
+			if (context.computeOnClient(client -> source.getElements().size()) <= collapsed) {
+				throw new AssertionError("Left-clicking the group button must expand the ingredient list");
+			}
+			click(context, groupButton, InputConstants.MOUSE_BUTTON_RIGHT);
+			if (context.computeOnClient(client -> source.getElements().size()) != collapsed) {
+				throw new AssertionError("Right-clicking the group button must collapse the ingredient list");
+			}
+			int page = context.computeOnClient(client -> contents.getPageDelegate().getPageNumber());
+			click(context, context.computeOnClient(client -> contents.getNextPageButtonArea()), InputConstants.MOUSE_BUTTON_LEFT);
+			if (context.computeOnClient(client -> contents.getPageDelegate().getPageNumber()) != page + 1) {
+				throw new AssertionError("Next must advance the ingredient page with the group button installed");
+			}
+			click(context, context.computeOnClient(client -> contents.getBackButtonArea()), InputConstants.MOUSE_BUTTON_LEFT);
+			if (context.computeOnClient(client -> contents.getPageDelegate().getPageNumber()) != page) {
+				throw new AssertionError("Back must return to the original ingredient page");
+			}
+		} finally {
+			context.runOnClient(client -> manager.rules().groups().forEach(group -> manager.state().setExpanded(group.id(), original.containsKey(group.id()))));
+		}
+	}
+
+	private static void click(FabricClientTestContext context, ImmutableRect2i area, int button) {
+		double scale = context.computeOnClient(client -> client.getWindow().getGuiScale());
+		context.getInput().setCursorPos((area.x() + area.width() / 2.0) * scale, (area.y() + area.height() / 2.0) * scale);
+		context.waitTick();
+		context.getInput().holdMouse(button);
+		context.waitTick();
+		context.getInput().releaseMouse(button);
+		context.waitTick();
+	}
+
+	private static IngredientGridWithNavigation getContents(ReflectionUtil reflection) {
+		return (IngredientGridWithNavigation) reflection.getFieldWithClass(
 			Internal.getJeiRuntime().getIngredientListOverlay(), IIngredientListOverlayContents.class)
 			.findFirst().orElseThrow();
+	}
+
+	private static NavigationState getNavigationState(IngredientGridNavigationMode mode) {
+		ReflectionUtil reflection = new ReflectionUtil();
+		IngredientGridWithNavigation contents = getContents(reflection);
 		IngredientGrid grid = reflection.getFieldWithClass(contents, IngredientGrid.class).findFirst().orElseThrow();
 		IIngredientGridSource source = reflection.getFieldWithClass(contents, IIngredientGridSource.class).findFirst().orElseThrow();
 		ImmutableRect2i area;

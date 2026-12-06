@@ -7,16 +7,22 @@ import mezz.jei.common.Internal;
 import mezz.jei.common.gui.JeiGuiColors.GuiColor;
 import mezz.jei.common.gui.JeiGuiColors;
 import mezz.jei.common.input.IInputTarget;
+import mezz.jei.common.input.IInternalKeyMappings;
+import mezz.jei.common.input.UserInput;
 import mezz.jei.common.input.handlers.InputGroup;
+import mezz.jei.common.input.interaction.IInputInteraction;
 import mezz.jei.common.util.ImmutableRect2i;
 import mezz.jei.common.util.MathUtil;
 import mezz.jei.gui.elements.IconButton;
-import org.jetbrains.annotations.Nullable;
 import mezz.jei.gui.input.IPaged;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.RenderType;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.Optional;
 
 public class PageNavigation {
 	private final IPaged paged;
@@ -26,6 +32,7 @@ public class PageNavigation {
 	private String pageNumDisplayString = "1/1";
 	private ImmutableRect2i area = ImmutableRect2i.EMPTY;
 	private @Nullable IconButton extraButton;
+	private IInputTarget extraInput = new InputGroup("ExtraButton");
 
 	private boolean leadingContent;
 	private ImmutableRect2i leadingArea = ImmutableRect2i.EMPTY;
@@ -40,6 +47,7 @@ public class PageNavigation {
 
 	public void setExtraButton(IconButton button) {
 		this.extraButton = button;
+		this.extraInput = button.createInputHandler();
 		updateBounds(area);
 	}
 
@@ -115,6 +123,9 @@ public class PageNavigation {
 
 		this.nextButton.tick();
 		this.backButton.tick();
+		if (extraButton != null) {
+			extraButton.tick();
+		}
 	}
 
 	public void draw(Minecraft minecraft, GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTicks) {
@@ -168,12 +179,22 @@ public class PageNavigation {
 	}
 
 	public IInputTarget createInputHandler() {
-		InputGroup.Child next = new InputGroup.Child(this::isVisible, nextButton.createInputHandler());
-		InputGroup.Child back = new InputGroup.Child(this::isVisible, backButton.createInputHandler());
-		if (extraButton == null) {
-			return new InputGroup("PageNavigation", next, back);
-		}
-		return new InputGroup("PageNavigation", new InputGroup.Child(this::isVisible, extraButton.createInputHandler()), next, back);
+		IInputTarget currentExtraButton = new IInputTarget() {
+			@Override
+			public Optional<IInputInteraction> beginInput(Screen screen, UserInput input, IInternalKeyMappings keys) {
+				return extraInput.beginInput(screen, input, keys);
+			}
+
+			@Override
+			public void resetInput() {
+				extraInput.resetInput();
+			}
+		};
+		return new InputGroup("PageNavigation",
+			new InputGroup.Child(this::isVisible, currentExtraButton),
+			new InputGroup.Child(this::isVisible, nextButton.createInputHandler()),
+			new InputGroup.Child(this::isVisible, backButton.createInputHandler())
+		);
 	}
 
 }
