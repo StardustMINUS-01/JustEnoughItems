@@ -72,7 +72,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 
-public class BookmarkInputHandler implements mezz.jei.common.input.IInputTarget {
+public class BookmarkShortcutInputHandler implements mezz.jei.common.input.IInputTarget {
 	private final IngredientFocusSource focusSource;
 	private final BookmarkList bookmarkList;
 	private final BookmarkOverlay bookmarkOverlay;
@@ -85,7 +85,7 @@ public class BookmarkInputHandler implements mezz.jei.common.input.IInputTarget 
 	private final IClientConfig clientConfig;
 	private final RecipesGui recipesGui;
 
-	public BookmarkInputHandler(
+	public BookmarkShortcutInputHandler(
 		IngredientFocusSource focusSource,
 		BookmarkList bookmarkList,
 		BookmarkOverlay bookmarkOverlay,

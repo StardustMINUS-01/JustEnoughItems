@@ -22,7 +22,7 @@ import mezz.jei.gui.input.handlers.BookmarkCommands;
 import mezz.jei.gui.input.handlers.IngredientTagSelectionTooltip;
 import mezz.jei.gui.input.handlers.IngredientShortcutInputHandler;
 import mezz.jei.gui.input.handlers.ChatLinkInputHandler;
-import mezz.jei.gui.input.handlers.BookmarkInputHandler;
+import mezz.jei.gui.input.handlers.BookmarkShortcutInputHandler;
 import mezz.jei.gui.input.handlers.ChatCommands;
 import mezz.jei.gui.input.handlers.IngredientCommands;
 import mezz.jei.gui.overlay.IngredientListOverlay;
@@ -111,9 +111,9 @@ public record JeiInputSetup(GuiInputScene scene, ClientInputHandler handler) {
 		IngredientShortcutInputHandler ingredientShortcuts = new IngredientShortcutInputHandler(
 			focusSource, recipesGui, focusUtil, clientConfig, ingredientManager, forkInputs.recipeManager(), focusFactory, tagSelector);
 		mezz.jei.gui.chat.ChatRecipeTooltip.INSTANCE.setShortcuts(ingredientShortcuts);
-		BookmarkInputHandler forkBookmarks = new BookmarkInputHandler(focusSource, bookmarkList, bookmarkOverlay, ingredientManager,
+		BookmarkShortcutInputHandler bookmarkShortcuts = new BookmarkShortcutInputHandler(focusSource, bookmarkList, bookmarkOverlay, ingredientManager,
 			serverConnection, forkInputs.autoCraftingRunner(), forkInputs.favoriteTreeSaver(), inputScene, clientConfig, recipesGui);
-		sharedCommands.add("Bookmark shortcuts", input -> true, (screen, input) -> forkBookmarks.beginInput(screen, input, keyMappings));
+		sharedCommands.add("Bookmark shortcuts", input -> true, (screen, input) -> bookmarkShortcuts.beginInput(screen, input, keyMappings));
 		sharedCommands.add("Ingredient shortcuts", input -> true, (screen, input) -> ingredientShortcuts.beginInput(screen, input, keyMappings));
 		ingredientCommands.registerInputCommands(sharedCommands);
 		BookmarkCommands bookmarkCommands = new BookmarkCommands(
