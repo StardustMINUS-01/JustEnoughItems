@@ -232,7 +232,7 @@ public class RecipeFavoriteButton implements IIconButtonController {
 		if (InputModifiers.hasControl(modifiers) || InputModifiers.hasAlt(modifiers)) {
 			return Optional.empty();
 		}
-		if (!input.is(keyBindings.getFavoriteRecipe())) {
+		if (!keyBindings.getFavoriteRecipe().matchesIgnoringModifiers(input.getKey())) {
 			return Optional.empty();
 		}
 		if (InputModifiers.hasShift(modifiers)) {
