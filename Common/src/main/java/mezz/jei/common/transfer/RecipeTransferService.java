@@ -14,17 +14,34 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.util.Optional;
+import java.util.function.Function;
 
 public final class RecipeTransferService {
 	private static final Logger LOGGER = LogManager.getLogger();
 
 	private final IRecipeTransferManager recipeTransferManager;
 	private final RecipeTransferLifecycleManager recipeTransferLifecycleManager;
+	private final Function<IRecipeLayoutDrawable<?>, IRecipeSlotsView> slotsViewProvider;
 
 	public RecipeTransferService(IRecipeTransferManager recipeTransferManager) {
 		ErrorUtil.checkNotNull(recipeTransferManager, "recipeTransferManager");
 		this.recipeTransferManager = recipeTransferManager;
 		this.recipeTransferLifecycleManager = new RecipeTransferLifecycleManager(recipeTransferManager.getRecipeTransferListeners());
+		this.slotsViewProvider = IRecipeLayoutDrawable::getRecipeSlotsView;
+	}
+
+	private RecipeTransferService(RecipeTransferService source, Function<IRecipeLayoutDrawable<?>, IRecipeSlotsView> slotsViewProvider) {
+		this.recipeTransferManager = source.recipeTransferManager;
+		this.recipeTransferLifecycleManager = source.recipeTransferLifecycleManager;
+		this.slotsViewProvider = slotsViewProvider;
+	}
+
+	public RecipeTransferService createWithSlotsViewProvider(Function<IRecipeLayoutDrawable<?>, IRecipeSlotsView> slotsViewProvider) {
+		return new RecipeTransferService(this, slotsViewProvider);
+	}
+
+	public IRecipeSlotsView getRecipeSlotsView(IRecipeLayoutDrawable<?> recipeLayout) {
+		return slotsViewProvider.apply(recipeLayout);
 	}
 
 	public <C extends AbstractContainerMenu> boolean transferRecipe(
@@ -53,41 +70,9 @@ public final class RecipeTransferService {
 		return recipeTransferManager.getRecipeTransferHandler(container, recipeCategory).isPresent();
 	}
 
-	public <C extends AbstractContainerMenu> boolean transferRecipeWithSlotsView(
-		AbstractContainerScreen<C> screen,
-		IRecipeLayoutDrawable<?> recipeLayout,
-		IRecipeSlotsView recipeSlotsView,
-		Player player,
-		boolean maxTransfer
-	) {
-		return transferRecipeWithSlotsView(screen, recipeLayout, recipeSlotsView, player, maxTransfer, true)
-			.map(error -> error.getType().allowsTransfer)
-			.orElse(true);
-	}
-
-	public <C extends AbstractContainerMenu> Optional<IRecipeTransferError> getTransferRecipeErrorWithSlotsView(
-		AbstractContainerScreen<C> screen,
-		IRecipeLayoutDrawable<?> recipeLayout,
-		IRecipeSlotsView recipeSlotsView,
-		Player player
-	) {
-		return transferRecipeWithSlotsView(screen, recipeLayout, recipeSlotsView, player, false, false);
-	}
-
 	private <C extends AbstractContainerMenu, R> Optional<IRecipeTransferError> transferRecipe(
 		AbstractContainerScreen<C> screen,
 		IRecipeLayoutDrawable<R> recipeLayout,
-		Player player,
-		boolean maxTransfer,
-		boolean doTransfer
-	) {
-		return transferRecipeWithSlotsView(screen, recipeLayout, recipeLayout.getRecipeSlotsView(), player, maxTransfer, doTransfer);
-	}
-
-	private <C extends AbstractContainerMenu, R> Optional<IRecipeTransferError> transferRecipeWithSlotsView(
-		AbstractContainerScreen<C> screen,
-		IRecipeLayoutDrawable<R> recipeLayout,
-		IRecipeSlotsView recipeSlotsView,
 		Player player,
 		boolean maxTransfer,
 		boolean doTransfer
@@ -104,6 +89,7 @@ public final class RecipeTransferService {
 		}
 
 		IRecipeTransferHandler<C, R> transferHandler = recipeTransferHandler.get();
+		IRecipeSlotsView recipeSlotsView = getRecipeSlotsView(recipeLayout);
 		RecipeTransferContext<R, C> context = new RecipeTransferContext<>(
 			recipeTransferLifecycleManager.getNextTransferId(),
 			recipeLayout.getRecipe(),

@@ -70,8 +70,8 @@ public class RecipeTransferButtonController implements IIconButtonController {
 		@Nullable InputSlotSelectionState inputSlotSelectionState,
 		RecipeTransferService recipeTransferService
 	) {
-		this(recipeLayout, recipesGui, recipeTransferService);
-		this.recipesGui = recipesGui;
+		this(recipeLayout, recipesGui, inputSlotSelectionState == null ? recipeTransferService :
+			recipeTransferService.createWithSlotsViewProvider(inputSlotSelectionState::createTransferSlotsView));
 		this.inputSlotSelectionState = inputSlotSelectionState;
 	}
 
@@ -147,7 +147,7 @@ public class RecipeTransferButtonController implements IIconButtonController {
 		Player player = Minecraft.getInstance().player;
 		AbstractContainerScreen<?> parentScreen = screenSupplier.get();
 		if (parentScreen != null && player != null) {
-			this.recipeTransferError = recipeTransferService.getTransferRecipeErrorWithSlotsView(parentScreen, recipeLayout, getRecipeSlotsView(), player)
+			this.recipeTransferError = recipeTransferService.getTransferRecipeError(parentScreen, recipeLayout, player)
 				.orElse(null);
 		} else {
 			this.recipeTransferError = RecipeTransferErrorInternal.INSTANCE;
@@ -192,7 +192,7 @@ public class RecipeTransferButtonController implements IIconButtonController {
 		}
 
 		if (simulate) {
-			IRecipeTransferError recipeTransferError = recipeTransferService.getTransferRecipeErrorWithSlotsView(parentScreen, recipeLayout, getRecipeSlotsView(), player)
+			IRecipeTransferError recipeTransferError = recipeTransferService.getTransferRecipeError(parentScreen, recipeLayout, player)
 				.orElse(null);
 			return recipeTransferError == null || recipeTransferError.getType().allowsTransfer;
 		}
@@ -201,7 +201,7 @@ public class RecipeTransferButtonController implements IIconButtonController {
 			Ae2RecipeChainPatternEncodingBridgeRegistry.getBridge().transferSelectedCraftingRecipe(
 				parentScreen.getMenu(), recipeLayout.getRecipe(), recipeLayout.getRecipeCategory().getRecipeType(), getRecipeSlotsView());
 		if (!transferred) {
-			transferred = recipeTransferService.transferRecipeWithSlotsView(parentScreen, recipeLayout, getRecipeSlotsView(), player, maxTransfer);
+			transferred = recipeTransferService.transferRecipe(parentScreen, recipeLayout, player, maxTransfer);
 		}
 		if (transferred) {
 			onSuccessfulTransfer.run();
@@ -284,10 +284,7 @@ public class RecipeTransferButtonController implements IIconButtonController {
 	}
 
 	IRecipeSlotsView getRecipeSlotsView() {
-		if (inputSlotSelectionState == null) {
-			return recipeLayout.getRecipeSlotsView();
-		}
-		return inputSlotSelectionState.createTransferSlotsView(recipeLayout);
+		return recipeTransferService.getRecipeSlotsView(recipeLayout);
 	}
 
 	static int getMissingCountHint(@Nullable IRecipeTransferError recipeTransferError) {
