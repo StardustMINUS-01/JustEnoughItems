@@ -9,7 +9,6 @@ import mezz.jei.api.recipe.IRecipeManager;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import mezz.jei.api.recipe.transfer.IRecipeTransferManager;
-import mezz.jei.api.runtime.IIngredientManager;
 import mezz.jei.common.Internal;
 import mezz.jei.common.util.LazyMappedList;
 import mezz.jei.common.config.RecipeSorterStage;
@@ -18,6 +17,7 @@ import mezz.jei.gui.bookmarks.RecipeBookmark;
 import mezz.jei.gui.recipes.IRecipeLayoutWithButtons;
 import mezz.jei.gui.recipes.IRecipeLayoutWithButtonsFactory;
 import mezz.jei.gui.recipes.RecipeSortUtil;
+import mezz.jei.gui.recipes.RecipesGui;
 import mezz.jei.gui.recipes.lookups.IFocusedRecipes;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.player.Player;
@@ -96,6 +96,11 @@ public class LazyRecipeLayoutList<T> implements IRecipeLayoutList {
 
 	private IRecipeLayoutWithButtons<T> createRecipeLayoutWithButtons(T recipe, @Nullable RecipeBookmark<?, ?> recipeBookmark) {
 		IRecipeLayoutDrawable<T> recipeLayout = recipeManager.createRecipeLayoutDrawableOrShowError(recipeCategory, recipe, focusGroup);
+		if (recipeBookmark == null) {
+			var runtime = Internal.getJeiRuntime();
+			var recipesGui = (RecipesGui) runtime.getRecipesGui();
+			recipeBookmark = RecipeBookmark.create(recipeLayout, runtime.getIngredientManager(), recipesGui.getRecipeTransferService());
+		}
 		return recipeLayoutFactory.create(recipeLayout, recipeBookmark);
 	}
 
@@ -146,13 +151,10 @@ public class LazyRecipeLayoutList<T> implements IRecipeLayoutList {
 	private boolean calculateNextResult(@Nullable AbstractContainerMenu container) {
 		boolean matchingCraftable = isMatchingCraftable(container);
 		Player player = Minecraft.getInstance().player;
-		IIngredientManager ingredientManager = Internal.getJeiRuntime().getIngredientManager();
 
 		while (unsortedIterator.hasNext()) {
 			T recipe = unsortedIterator.next();
-			IRecipeLayoutDrawable<T> recipeLayout = recipeManager.createRecipeLayoutDrawableOrShowError(recipeCategory, recipe, focusGroup);
-			RecipeBookmark<?, ?> recipeBookmark = RecipeBookmark.create(recipeLayout, ingredientManager, ((mezz.jei.gui.recipes.RecipesGui) Internal.getJeiRuntime().getRecipesGui()).getRecipeTransferService());
-			IRecipeLayoutWithButtons<T> next = recipeLayoutFactory.create(recipeLayout, recipeBookmark);
+			IRecipeLayoutWithButtons<T> next = createRecipeLayoutWithButtons(recipe, null);
 
 			if (matchingCraftable) {
 				next.updateTransferButton(container, player);
