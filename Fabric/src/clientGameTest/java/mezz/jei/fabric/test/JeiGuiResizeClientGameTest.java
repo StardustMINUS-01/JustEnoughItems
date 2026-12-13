@@ -124,7 +124,9 @@ public class JeiGuiResizeClientGameTest {
 		});
 		List<ImmutableRect2i> slots = context.computeOnClient(client -> grid(true).getAllSlots().stream().limit(2).map(slot -> slot.getArea()).toList());
 		int originalIndex = context.computeOnClient(client -> {
-			BookmarkList bookmarks = ((BookmarkOverlay) Internal.getJeiRuntime().getBookmarkOverlay()).getBookmarkList();
+			var overlay = (BookmarkOverlay) Internal.getJeiRuntime().getBookmarkOverlay();
+			check(overlay.containsMouse(slots.get(0).x() - 4, slots.get(0).y() + 9), "The bookmark overlay must accept drags on the group bracket");
+			BookmarkList bookmarks = overlay.getBookmarkList();
 			int index = bookmarks.getElements().indexOf(bookmark.getElement());
 			cleanup.add(() -> bookmarks.moveBookmark(bookmark, index));
 			return index;

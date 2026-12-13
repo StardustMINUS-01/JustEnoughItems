@@ -652,7 +652,9 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 		if (this.bookmarkButton.isMouseOver(mouseX, mouseY) || this.historyButton.isMouseOver(mouseX, mouseY)) {
 			return true;
 		}
-		if (isListDisplayed() && this.contents.isMouseOver(mouseX, mouseY)) {
+		if (isListDisplayed() &&
+			(this.contents.isMouseOver(mouseX, mouseY) || getGroupPanelSlotUnderMouse(mouseX, mouseY).isPresent())
+		) {
 			return true;
 		}
 		if (getScrollStepArea().contains(mouseX, mouseY)) {
@@ -952,7 +954,7 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 
 	Optional<GroupPanelSlot> getGroupPanelSlotUnderMouse(double mouseX, double mouseY) {
 		// 1.21.1 parity: panels scrolled outside the clip must not receive input.
-		if (!isMouseOverVisibleGroupPanelArea(mouseX, mouseY)) {
+		if (!isMouseOverVisibleGroupPanelArea(mouseX, mouseY) || chapterNavigation.isMenuHovered(mouseX, mouseY)) {
 			return Optional.empty();
 		}
 		return BookmarkPanelLayout.findRowUnderMouse(getGroupPanelRowSlots(), mouseX, mouseY, GROUP_PANEL_WIDTH)
@@ -1006,10 +1008,10 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 	}
 
 	boolean isMouseOverVisibleGroupPanelArea(double mouseX, double mouseY) {
-		if (!isSmoothScrolling()) {
-			return true;
-		}
 		ImmutableRect2i ingredientGridArea = this.contents.getIngredientGridArea();
+		if (!isSmoothScrolling()) {
+			return ingredientGridArea.contains(mouseX + GROUP_PANEL_WIDTH, mouseY);
+		}
 		ImmutableRect2i clipArea = calculateGroupPanelClipArea(ingredientGridArea);
 		return clipArea.contains(mouseX, mouseY);
 	}

@@ -12,6 +12,11 @@ import mezz.jei.api.runtime.IIngredientManager;
 import mezz.jei.api.runtime.IRecipesGui;
 import mezz.jei.common.gui.JeiTooltip;
 import mezz.jei.common.transfer.RecipeTransferService;
+import mezz.jei.common.util.ImmutableRect2i;
+import mezz.jei.gui.bookmarks.BookmarkGroup;
+import mezz.jei.gui.bookmarks.BookmarkIngredientKey;
+import mezz.jei.gui.bookmarks.BookmarkItemMetadata;
+import mezz.jei.gui.bookmarks.BookmarkItemType;
 import mezz.jei.gui.bookmarks.BookmarkList;
 import mezz.jei.gui.bookmarks.IBookmark;
 import mezz.jei.gui.config.IBookmarkConfig;
@@ -20,6 +25,7 @@ import mezz.jei.gui.overlay.ingredients.IngredientGridTooltipHelper;
 import mezz.jei.gui.overlay.ingredients.IngredientListSlot;
 import mezz.jei.gui.util.FocusUtil;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.resources.ResourceLocation;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -27,6 +33,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -129,6 +136,33 @@ public class BookmarkDragTargetsTest {
 			assertEquals(elements(first, dragged, last), bookmarks.getElements());
 			assertEquals(List.of(first, dragged, last), config.savedBookmarks);
 		}
+	}
+
+	@Test
+	@SuppressWarnings("DataFlowIssue")
+	public void draggingBetweenRecipeChainBracketsMergesBothRowsIntoTheStartingGroup() {
+		var bookmarks = new BookmarkList(null, null, null, null, new RecordingBookmarkConfig(), null, null);
+		for (int group = 1; group <= 2; group++) {
+			bookmarks.addGroupFromConfig(new BookmarkGroup(group, "Chain " + group).withCraftingMode(true));
+			var bookmark = new FakeBookmark();
+			bookmarks.addToListWithoutNotifying(bookmark, false);
+			var id = new ResourceLocation("test", "recipe_" + group);
+			bookmarks.moveBookmarkMetadataFromConfig(bookmark, new BookmarkItemMetadata(group, BookmarkItemType.RESULT,
+				1, 1, BookmarkItemMetadata.CHANCE_FULL, id, id, Set.of(BookmarkIngredientKey.fallback("output_" + group))));
+		}
+		bookmarks.notifyListenersOfChange();
+		assertTrue(bookmarks.getRecipeChainDetails(1).isPresent());
+		assertTrue(bookmarks.getRecipeChainDetails(2).isPresent());
+
+		var slots = BookmarkPanelLayout.createPagePanelSlots(bookmarks.getDisplaySlots(1),
+			List.of(new ImmutableRect2i(10, 0, 18, 18), new ImmutableRect2i(10, 18, 18, 18)), 0);
+		var rows = BookmarkPanelLayout.createRowSlots(slots);
+		var start = BookmarkPanelLayout.findRowUnderMouse(rows, 6, 9, 7).orElseThrow();
+		var end = BookmarkPanelLayout.findClosestRowAtY(rows, 27).orElseThrow();
+		assertTrue(BookmarkGroupingPlan.create(slots, start, end, false).apply(bookmarks, "Group"));
+		assertEquals(2, bookmarks.getBookmarks().size());
+		assertTrue(bookmarks.getBookmarks().stream().allMatch(bookmark -> bookmarks.getBookmarkGroupId(bookmark) == 1));
+		assertTrue(bookmarks.getRecipeChainDetails(2).isEmpty());
 	}
 
 	private static class RecordingBookmarkConfig implements IBookmarkConfig {

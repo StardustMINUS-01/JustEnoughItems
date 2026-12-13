@@ -70,8 +70,7 @@ public class RecipeTransferButtonController implements IIconButtonController {
 		@Nullable InputSlotSelectionState inputSlotSelectionState,
 		RecipeTransferService recipeTransferService
 	) {
-		this(recipeLayout, recipesGui, inputSlotSelectionState == null ? recipeTransferService :
-			recipeTransferService.createWithSlotsViewProvider(inputSlotSelectionState::createTransferSlotsView));
+		this(recipeLayout, recipesGui, inputSlotSelectionState == null ? recipeTransferService : recipeTransferService.createWithSlotsViewProvider(inputSlotSelectionState::createTransferSlotsView));
 		this.inputSlotSelectionState = inputSlotSelectionState;
 	}
 
