@@ -17,7 +17,6 @@ public final class ClientConfig implements IClientConfig {
 
 	// appearance
 	private final IConfigValue<Boolean> quantityFieldEnabled;
-	private final IConfigValue<Integer> configScreenTransparency;
 	private final IConfigValue<Boolean> showRecipeHandlerIconEnabled;
 	private final IConfigValue<Integer> favoriteTreeDepth;
 	private final IConfigValue<BookmarkRecipeMarkerMode> bookmarkRecipeMarkerMode;
@@ -115,10 +114,6 @@ public final class ClientConfig implements IClientConfig {
 
 		quantityFieldEnabled = ingredientList.addBoolean("quantityFieldEnabled", true)
 			.addLegacyValue("appearance", "quantityFieldEnabled")
-			.setEditMode(ConfigValueEditMode.IMMEDIATE)
-			.build();
-		configScreenTransparency = ingredientList.addInteger("configScreenTransparency", 25, 0, 100)
-			.addLegacyValue("appearance", "configScreenTransparency")
 			.setEditMode(ConfigValueEditMode.IMMEDIATE)
 			.build();
 		showRecipeHandlerIconEnabled = bookmarkList.addBoolean("showRecipeHandlerIcon", true)
@@ -539,11 +534,6 @@ public final class ClientConfig implements IClientConfig {
 	@Override
 	public IConfigValue<Boolean> quantityFieldEnabled() {
 		return quantityFieldEnabled;
-	}
-
-	@Override
-	public IConfigValue<Integer> configScreenTransparency() {
-		return configScreenTransparency;
 	}
 
 	@Override

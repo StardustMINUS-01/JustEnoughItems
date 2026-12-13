@@ -169,11 +169,7 @@ public class ConfigButtonController implements IIconButtonController {
 		Optional<Screen> configScreen = configHelper.getConfigScreen(ModIds.JEI_ID, mc.screen);
 
 		if (configScreen.isPresent()) {
-			if (configScreen.get() instanceof mezz.jei.gui.config.screen.JeiConfigScreen settings) {
-				settings.open();
-			} else {
-				mc.setScreen(configScreen.get());
-			}
+			mc.setScreen(configScreen.get());
 		} else {
 			Component message = getMissingConfigScreenMessage(configHelper);
 			mc.player.displayClientMessage(message, false);

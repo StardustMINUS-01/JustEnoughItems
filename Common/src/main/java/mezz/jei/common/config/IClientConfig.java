@@ -11,10 +11,6 @@ import java.util.function.Consumer;
 public interface IClientConfig {
 	int minRecipeGuiWidth = 198;
 
-	default int getConfigScreenTransparency() {
-		return configScreenTransparency().get();
-	}
-
 	default boolean isQuantityFieldEnabled() {
 		return quantityFieldEnabled().get();
 	}
@@ -47,8 +43,6 @@ public interface IClientConfig {
 	IConfigValue<Integer> maxRecipeGuiHeight();
 
 	IConfigValue<Boolean> quantityFieldEnabled();
-
-	IConfigValue<Integer> configScreenTransparency();
 
 	IConfigValue<Boolean> showRecipeHandlerIconEnabled();
 

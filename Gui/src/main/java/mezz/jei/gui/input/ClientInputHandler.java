@@ -118,9 +118,6 @@ public class ClientInputHandler {
 		if (screen instanceof net.minecraft.client.gui.screens.ChatScreen && (mezz.jei.gui.chat.ChatRecipeTooltip.INSTANCE.isPinned() || mezz.jei.gui.chat.ChatRecipeTooltip.INSTANCE.hasTags())) {
 			return true;
 		}
-		if (screen instanceof mezz.jei.gui.config.screen.JeiConfigScreen) {
-			return false;
-		}
 		InputConstants.Key input = InputConstants.Type.MOUSE.getOrCreate(button);
 		return controller.mouseDragged(screen, mouseX, mouseY, input, dragX, dragY);
 	}

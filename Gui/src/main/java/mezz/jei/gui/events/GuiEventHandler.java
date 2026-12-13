@@ -17,7 +17,6 @@ import mezz.jei.gui.bookmarks.hotkeys.BookmarkAutoCraftingRunner;
 import mezz.jei.gui.bookmarks.hotkeys.BookmarkGhostOverlayRenderer;
 import mezz.jei.gui.bookmarks.hotkeys.BookmarkGhostOverlayState;
 
-import mezz.jei.gui.config.screen.JeiConfigScreen;
 import mezz.jei.common.input.IGuiInputLayer;
 import mezz.jei.common.input.MouseUtil;
 import mezz.jei.gui.input.GuiInputScene;
@@ -62,9 +61,6 @@ public class GuiEventHandler {
 	}
 
 	public void onGuiInit(Screen screen) {
-		if (screen instanceof JeiConfigScreen) {
-			return;
-		}
 		BookmarkGhostOverlayState.INSTANCE.clear();
 		bookmarkAutoCraftingRunner.stop();
 		Set<ImmutableRect2i> guiExclusionAreas = screenHelper.getGuiExclusionAreas(screen)
@@ -82,9 +78,6 @@ public class GuiEventHandler {
 
 	public void onGuiOpen(Screen screen) {
 		InteractiveTooltipController.INSTANCE.close(TooltipCloseReason.SCREEN_CHANGED);
-		if (screen instanceof JeiConfigScreen) {
-			return;
-		}
 		BookmarkGhostOverlayState.INSTANCE.clear();
 		bookmarkAutoCraftingRunner.stop();
 		ingredientListOverlay.getScreenPropertiesUpdater()
@@ -104,9 +97,6 @@ public class GuiEventHandler {
 	public void onClientTick() {
 		recipeWarmupTick.run();
 		InteractiveTooltipController.INSTANCE.tick();
-		if (Minecraft.getInstance().screen instanceof JeiConfigScreen) {
-			return;
-		}
 		ingredientListOverlay.tick();
 		bookmarkOverlay.tick();
 		bookmarkAutoCraftingRunner.tick();
@@ -116,9 +106,6 @@ public class GuiEventHandler {
 	 * Updates input layers before the screen can render its tooltip.
 	 */
 	public void updateForScreenRender(Screen screen, int mouseX, int mouseY) {
-		if (Minecraft.getInstance().screen instanceof JeiConfigScreen) {
-			return;
-		}
 		updateOverlayProperties(screen);
 		this.inputLayers.forEach(inputLayer -> inputLayer.update(mouseX, mouseY));
 		this.inputScene.updateKeyboardFocus();
@@ -156,10 +143,6 @@ public class GuiEventHandler {
 	}
 
 	public void onDrawScreenPost(Screen screen, GuiGraphics guiGraphics, int mouseX, int mouseY) {
-		if (screen instanceof JeiConfigScreen) {
-			drawnOnBackground = false;
-			return;
-		}
 		Minecraft minecraft = Minecraft.getInstance();
 
 		boolean mouseOverInputLayer = this.inputLayers.stream()
@@ -168,9 +151,6 @@ public class GuiEventHandler {
 			drawOverlays(guiGraphics, mouseX, mouseY);
 		}
 		drawnOnBackground = false;
-		if (minecraft.screen instanceof JeiConfigScreen) {
-			return;
-		}
 
 		if (!mouseOverInputLayer && screen instanceof AbstractContainerScreen<?> guiContainer) {
 			IPlatformScreenHelper screenHelper = Services.PLATFORM.getScreenHelper();
@@ -212,7 +192,7 @@ public class GuiEventHandler {
 			.anyMatch(inputLayer -> inputLayer.containsMouse(mouseX, mouseY));
 		int overlayMouseX = mouseX;
 		int overlayMouseY = mouseY;
-		if (mouseOverInputLayer || minecraft.screen instanceof JeiConfigScreen) {
+		if (mouseOverInputLayer) {
 			overlayMouseX = MOUSE_OUTSIDE_SCREEN;
 			overlayMouseY = MOUSE_OUTSIDE_SCREEN;
 		}
@@ -222,9 +202,6 @@ public class GuiEventHandler {
 	}
 
 	private void updateOverlayProperties(Screen screen) {
-		if (Minecraft.getInstance().screen instanceof JeiConfigScreen) {
-			return;
-		}
 		Set<ImmutableRect2i> guiExclusionAreas = screenHelper.getGuiExclusionAreas(screen)
 			.map(ImmutableRect2i::new)
 			.collect(Collectors.toUnmodifiableSet());

@@ -146,7 +146,7 @@ public class JeiConfigGuiPlugin implements IConfigGuiPlugin {
 		IConfigScreenCategoryBuilder lists = screenBuilder.addCategory("lists");
 
 		IConfigScreenCategoryBuilder ingredientList = addNestedCategory(lists, "ingredientList", "jei.config.client.ingredientList");
-		ingredientList.addValues(List.of(clientConfig.overlaysEnabled(), clientConfig.quantityFieldEnabled(), clientConfig.configScreenTransparency()));
+		ingredientList.addValues(List.of(clientConfig.overlaysEnabled(), clientConfig.quantityFieldEnabled()));
 		configureGridValues(ingredientList, clientConfigs.getIngredientListConfig(), "jei.config.client.ingredientList.alignment");
 		ingredientList.addValue(clientConfig.hideIngredientsWhenNotSearching())
 			.addValue(clientConfig.toastReflowEnabled())

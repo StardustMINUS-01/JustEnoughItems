@@ -277,11 +277,6 @@ public class TestClientConfig implements IClientConfig {
 	}
 
 	@Override
-	public IConfigValue<Integer> configScreenTransparency() {
-		return value("configScreenTransparency", 25);
-	}
-
-	@Override
 	public IConfigValue<Boolean> showRecipeHandlerIconEnabled() {
 		return value("showRecipeHandlerIcon", true);
 	}
