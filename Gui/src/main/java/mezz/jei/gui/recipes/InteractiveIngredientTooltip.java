@@ -156,7 +156,7 @@ final class InteractiveIngredientTooltip implements IGuiInputLayer {
 		if (!this.source.isValid()) {
 			return false;
 		}
-		return this.tooltipRenderer.isMouseOver(mouseX, mouseY);
+		return this.tooltipRenderer.isMouseOver(mouseX, mouseY) || this.ingredientGrid.isMouseOver(mouseX, mouseY);
 	}
 
 	public Stream<IClickableIngredientInternal<?>> getIngredientUnderMouse(double mouseX, double mouseY) {
@@ -192,6 +192,7 @@ final class InteractiveIngredientTooltip implements IGuiInputLayer {
 	@SuppressWarnings("removal")
 	@Override
 	public void draw(GuiGraphics guiGraphics, int mouseX, int mouseY) {
+		this.ingredientGrid.clearRenderedBounds();
 		if (!this.source.isValid()) {
 			return;
 		}

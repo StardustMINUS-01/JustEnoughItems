@@ -26,6 +26,7 @@ import mezz.jei.common.recipes.IRecipeMaterialCacheInternal;
 import java.util.concurrent.Future;
 
 public final class RecipeSearchSession {
+	private static final long CAPTURE_BUDGET_NS = 4_000_000L;
 	private final IRecipeManager recipeManager;
 	private final ISearchStorageBuilderFactory searchStorageBuilderFactory;
 	private @Nullable IngredientFilter ingredientSearch;
@@ -39,7 +40,6 @@ public final class RecipeSearchSession {
 	private RecipeSearchQuery query = RecipeSearchQuery.parse("");
 	private long revision;
 	private long started;
-	private int ticksSincePublication;
 	private int publishedMatchCount = -1;
 	private int visibleMatches;
 	private @Nullable ForkJoinPool executor;
@@ -160,7 +160,7 @@ public final class RecipeSearchSession {
 		if (!history.isEmpty() && query.sameTerms(history.getLast().query) && page.fullyIndexed())
 			return Optional.of(new Result(revision, query, ingredientMatcher, history.getLast().results));
 		capture = new Capture(nativeBackend, ingredientMatcher, catalysts, selected);
-		capture.advance(nativeBackend ? started + 8_000_000L : Long.MAX_VALUE, true);
+		capture.advance(started + CAPTURE_BUDGET_NS, true);
 		if (capture.done() && waves.stream().allMatch(w -> w.task == null))
 			return Optional.of(finish());
 		return Optional.empty();
@@ -178,6 +178,7 @@ public final class RecipeSearchSession {
 		final List<IFocusedRecipes<?>> source = new ArrayList<>();
 		final java.util.Map<IRecipeCategory<?>, RecipeSearchQuery.Compiled> conditions = new IdentityHashMap<>();
 		int next;
+		boolean firstFrame = true;
 
 		Capture(boolean nativeBackend, BiPredicate<ITypedIngredient<?>, String> matcher,
 			java.util.Map<IRecipeCategory<?>, List<ITypedIngredient<?>>> catalysts, IRecipeCategory<?> selected) {
@@ -345,17 +346,23 @@ public final class RecipeSearchSession {
 		return deferred == null && (categoryPreferences != RecipeCategoryPreferences.get() || mode.filtersPreference() && preferenceRules != null && preferenceRules != rules);
 	}
 
-	public Optional<Result> tick(RecipePreferenceRules rules) {
-		if (deferred != null)
-			return request(deferred, deferredMode, deferredQuery, rules);
+	public Optional<Result> advanceFrame(RecipePreferenceRules rules) {
+		if (deferred != null) {
+			var immediate = request(deferred, deferredMode, deferredQuery, rules);
+			if (capture == null)
+				return immediate;
+		}
 		if (capture == null)
 			return Optional.empty();
-		if (!capture.done())
-			capture.advance(System.nanoTime() + 4_000_000L, false);
-		ticksSincePublication++;
+		// The request already took this frame's slice. Still poll its workers before drawing.
+		if (!capture.firstFrame && !capture.done())
+			capture.advance(System.nanoTime() + CAPTURE_BUDGET_NS, false);
+		capture.firstFrame = false;
 		boolean complete = capture.done();
+		int progress = 0;
 		try {
 			for (var wave : waves) {
+				progress += wave.traversal.progress() + 1;
 				if (wave.task == null)
 					continue;
 				if (wave.task.isDone())
@@ -373,10 +380,7 @@ public final class RecipeSearchSession {
 		}
 		if (complete)
 			return Optional.of(finish());
-		int interval = System.nanoTime() - started < 1_000_000_000L ? 2 : 10;
-		int progress = waves.stream().mapToInt(w -> w.traversal.progress() + 1).sum();
-		if (ticksSincePublication >= interval && progress != publishedMatchCount) {
-			ticksSincePublication = 0;
+		if (progress != publishedMatchCount) {
 			publishedMatchCount = progress;
 			var update = result();
 			int count = update.recipes.stream().mapToInt(group -> group.getRecipes().size()).sum();
@@ -395,7 +399,6 @@ public final class RecipeSearchSession {
 			wave.traversal.cancel();
 		waves.clear();
 		capture = null;
-		ticksSincePublication = 0;
 		visibleMatches = 0;
 		publishedMatchCount = -1;
 	}

@@ -60,6 +60,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.CancellationException;
@@ -129,6 +130,11 @@ class IngredientFilterTest {
 		List<IListElementInfo<?>> infos = new ArrayList<>();
 		infos.add(ListElementInfo.create(item(Items.STONE), manager, searchConfig, mods));
 		infos.add(ListElementInfo.create(item(Items.DIRT), manager, searchConfig, mods));
+		infos.replaceAll(info -> proxy(IListElementInfo.class, (p, method, args) -> {
+			if (method.getName().equals("getTooltipStrings"))
+				return info.getTypedIngredient().getItemStack().orElseThrow().is(Items.STONE) ? Set.of("hardness") : Set.of();
+			return method.invoke(info, args);
+		}));
 		var filter = new IngredientFilter(text, config, searchConfig, manager, values -> {
 			values.sort(Comparator.comparing(info -> info.getResourceLocation().toString()));
 			if (stages.get().getFirst() != IngredientSortStage.MOD_NAME) {
@@ -147,6 +153,7 @@ class IngredientFilterTest {
 
 		assertEquals(List.of(Items.DIRT, Items.STONE), items(filter));
 		assertTrue(comparisons.get() > 0);
+		verifyRecipeTooltipSearch(filter, text, configs);
 		text.setFilterText("stone | dirt");
 		assertEquals(List.of(Items.DIRT, Items.STONE), items(filter));
 		text.setFilterText("sto one -dirt");
@@ -179,6 +186,28 @@ class IngredientFilterTest {
 		if (!customBackend)
 			verifyDynamicMaterials(filter, uidCalls);
 		verifyRecipeSnapshots(filter, text, configs, hidden, manager, customBackend);
+	}
+
+	private static void verifyRecipeTooltipSearch(IngredientFilter filter, FilterTextSource text, ClientConfigs configs) {
+		var config = configs.getNativeSearchConfig();
+		config.tooltipSearchMode().set(SearchMode.ENABLED);
+		text.setFilterText("hardness");
+		assertEquals(List.of(Items.STONE), items(filter));
+		var tokens = Set.of("hardness", "$hardness");
+		var initial = filter.createRecipeSearchSnapshot(tokens);
+		assertFalse(initial.test(item(Items.STONE), "hardness"));
+		assertFalse(initial.test(item(Items.COAL), "hardness"));
+		assertTrue(RecipeSearchQuery.parse("i:$hardness").matchesInputCandidate(item(Items.STONE), initial));
+		config.recipeSearchTooltips().set(true);
+		var enabled = filter.createRecipeSearchSnapshot(tokens, initial);
+		assertTrue(enabled.test(item(Items.STONE), "hardness"));
+		config.tooltipSearchMode().set(SearchMode.REQUIRE_PREFIX);
+		var explicit = filter.createRecipeSearchSnapshot(tokens, enabled);
+		assertFalse(explicit.test(item(Items.STONE), "hardness"));
+		assertTrue(explicit.test(item(Items.STONE), "$hardness"));
+		config.tooltipSearchMode().set(SearchMode.DISABLED);
+		assertFalse(filter.createRecipeSearchSnapshot(tokens, explicit).test(item(Items.STONE), "$hardness"));
+		config.recipeSearchTooltips().set(false);
 	}
 
 	private static void verifyRecipeSnapshots(IngredientFilter filter, FilterTextSource text, ClientConfigs configs,
@@ -415,13 +444,14 @@ class IngredientFilterTest {
 		}
 	}
 
-	private static void verifyDeferredCapture(IngredientFilter filter) {
+	private static void verifyDeferredCapture(IngredientFilter filter) throws InterruptedException {
 		var first = new TestRecipeCategory(RecipeType.create("test", "first", Integer.class), ResourceLocation.parse("test:first"));
 		var second = new TestRecipeCategory(RecipeType.create("test", "second", Integer.class), ResourceLocation.parse("test:second"));
+		var third = new TestRecipeCategory(RecipeType.create("test", "third", Integer.class), ResourceLocation.parse("test:third"));
 		var seen = new ArrayList<>();
 		var owner = Thread.currentThread();
 		var state = proxy(ILookupState.class, (p, m, a) -> switch (m.getName()) {
-			case "getRecipeCategories" -> List.of(first, second);
+			case "getRecipeCategories" -> List.of(first, second, third);
 			case "getFocusedRecipes" -> {
 				assertEquals(owner, Thread.currentThread());
 				seen.add(a[0]);
@@ -437,8 +467,20 @@ class IngredientFilterTest {
 			session.request(state, RecipeFilterMode.ALL, RecipeSearchQuery.parse("r:test"), RecipePreferenceRules.EMPTY, second);
 			assertEquals(List.of(second), seen);
 			session.cancel();
-			assertTrue(session.tick(RecipePreferenceRules.EMPTY).isEmpty());
+			assertTrue(session.advanceFrame(RecipePreferenceRules.EMPTY).isEmpty());
 			assertEquals(List.of(second), seen);
+
+			session.resetView();
+			seen.clear();
+			session.request(state, RecipeFilterMode.ALL, RecipeSearchQuery.parse("r:test"), RecipePreferenceRules.EMPTY, second);
+			session.advanceFrame(RecipePreferenceRules.EMPTY);
+			assertEquals(List.of(second), seen, "the request and first draw share one capture budget");
+			session.advanceFrame(RecipePreferenceRules.EMPTY);
+			assertEquals(List.of(second, first), seen);
+			var result = session.advanceFrame(RecipePreferenceRules.EMPTY);
+			assertEquals(List.of(second, first, third), seen);
+			var completed = awaitResult(session, result);
+			assertEquals(List.of(first, second, third), completed.recipes().stream().map(group -> group.getRecipeCategory()).toList());
 		} finally {
 			session.clear();
 		}
@@ -600,14 +642,18 @@ class IngredientFilterTest {
 
 	private static List<?> runIndexedQuery(RecipeSearchSession session, ILookupState state, String query) throws InterruptedException {
 		var result = session.request(state, RecipeFilterMode.ALL, RecipeSearchQuery.parse(query), RecipePreferenceRules.EMPTY);
+		return awaitResult(session, result).recipes().stream().flatMap(focused -> focused.getRecipes().stream()).toList();
+	}
+
+	private static RecipeSearchSession.Result awaitResult(RecipeSearchSession session, Optional<RecipeSearchSession.Result> result) throws InterruptedException {
 		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
 		while (session.isSearching() && System.nanoTime() < deadline) {
-			result = session.tick(RecipePreferenceRules.EMPTY);
+			result = session.advanceFrame(RecipePreferenceRules.EMPTY);
 			if (session.isSearching())
 				Thread.sleep(1);
 		}
 		assertFalse(session.isSearching());
-		return result.orElseThrow().recipes().stream().flatMap(focused -> focused.getRecipes().stream()).toList();
+		return result.orElseThrow();
 	}
 
 	private static void verifyRecipeSession(IngredientFilter filter, IIngredientManager manager) throws Exception {
@@ -627,13 +673,7 @@ class IngredientFilterTest {
 		try {
 			var query = RecipeSearchQuery.parse("i:stone");
 			session.request(state, RecipeFilterMode.ALL, query);
-			RecipeSearchSession.Result result = null;
-			long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
-			while (session.isSearching() && System.nanoTime() < deadline) {
-				result = session.tick(RecipePreferenceRules.EMPTY).orElse(result);
-				Thread.sleep(1);
-			}
-			assertFalse(session.isSearching());
+			var result = awaitResult(session, Optional.empty());
 			assertEquals(List.of("recipe"), result.recipes().getFirst().getRecipes());
 			assertTrue(query.matchesInputCandidate(item(Items.STONE), result.ingredientMatcher()));
 			assertFalse(query.matchesInputCandidate(item(Items.DIRT), result.ingredientMatcher()));

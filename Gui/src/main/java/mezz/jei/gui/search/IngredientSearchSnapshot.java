@@ -13,6 +13,7 @@ import mezz.jei.common.search.compact.PinyinQuery;
 import mezz.jei.api.runtime.IIngredientManager;
 import mezz.jei.api.search.ISearchStorageBuilderFactory;
 import mezz.jei.common.config.IIngredientFilterConfig;
+import mezz.jei.common.config.IngredientFilterConfig;
 import mezz.jei.common.config.SearchMode;
 import mezz.jei.common.search.PrefixInfo;
 import mezz.jei.gui.ingredients.IListElement;
@@ -100,6 +101,8 @@ public final class IngredientSearchSnapshot implements BiPredicate<ITypedIngredi
 				}
 			}
 		}
+		boolean includeTooltips = config instanceof IngredientFilterConfig settings && settings.recipeSearchTooltips().get();
+		var tooltipField = parser.getPrefixInfo(ElementSearchIndex.TOOLTIPS);
 		for (String token : tokens) {
 			if (terms.containsKey(token))
 				continue;
@@ -110,16 +113,19 @@ public final class IngredientSearchSnapshot implements BiPredicate<ITypedIngredi
 			}
 			var info = parsed.get();
 			List<PrefixInfo<IListElementInfo<?>, IListElement<?>>> fields = info.prefixInfo() == parser.getNoPrefix()
-				? parser.allPrefixInfos().stream().filter(field -> field.getMode() == SearchMode.ENABLED).toList()
+				? parser.allPrefixInfos().stream()
+					.filter(field -> field.getMode() == SearchMode.ENABLED && (includeTooltips || field != tooltipField))
+					.toList()
 				: List.of(info.prefixInfo());
+			var pinyin = PinyinQuery.compile(info.token(), nativeFlags);
 			boolean indexed = bytesPerTerm <= remaining;
 			long[] hits;
 			if (indexed && search instanceof ElementCorpus corpus) {
-				hits = corpus.getMatchWords(info);
+				hits = corpus.getRecipeMatchWords(info.token(), fields, pinyin);
 				remaining -= bytesPerTerm;
-			} else if (indexed) {
+			} else if (indexed && search instanceof ElementSearch backend) {
 				var bits = new BitSet(elementCount);
-				search.collectSearchResults(info, element -> {
+				backend.collectRecipeMatches(info.token(), fields, element -> {
 					int id = elementIds.getInt(element);
 					if (id >= 0)
 						bits.set(id);
@@ -127,9 +133,10 @@ public final class IngredientSearchSnapshot implements BiPredicate<ITypedIngredi
 				hits = bits.toLongArray();
 				remaining -= bytesPerTerm;
 			} else {
+				indexed = false;
 				hits = new long[0];
 			}
-			terms.put(token, new TermMatches(info.token(), fields, hits, indexed, PinyinQuery.compile(info.token(), nativeFlags)));
+			terms.put(token, new TermMatches(info.token(), fields, hits, indexed, pinyin));
 		}
 	}
 

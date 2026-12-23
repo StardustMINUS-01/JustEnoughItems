@@ -160,6 +160,9 @@ public class IngredientFilter
 	}
 
 	private void addConfigListeners(IClientConfig clientConfig, IIngredientFilterConfig config) {
+		if (config instanceof IngredientFilterConfig nativeConfig) {
+			Internal.registerRuntimeListenerRemoval(nativeConfig.recipeSearchTooltips().addListener(change -> invalidateCandidateCache()));
+		}
 		Internal.registerRuntimeListenerRemoval(clientConfig.ingredientSorterStages().addListener(v -> markSortIndexesDirty()));
 
 		addSearchIndexConfigListener(config.modNameSearchMode(), ElementSearchIndex.MOD_NAMES);

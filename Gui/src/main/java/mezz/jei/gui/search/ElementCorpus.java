@@ -280,6 +280,13 @@ public final class ElementCorpus implements IElementSearch {
 		return BitSet.valueOf(getMatchWords(token));
 	}
 
+	long[] getRecipeMatchWords(String token, List<PrefixInfo<IListElementInfo<?>, IListElement<?>>> selected, @Nullable PinyinQuery pinyin) {
+		long[] result = emptyMatches();
+		for (var prefix : selected)
+			fields.get(prefix).union(token, result, pinyin);
+		return result;
+	}
+
 	long[] getMatchWords(ElementPrefixParser.TokenInfo token) {
 		long[] result = emptyMatches();
 		union(token, result);

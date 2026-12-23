@@ -184,13 +184,24 @@ public class RecipeGuiLogic implements IRecipeGuiLogic {
 			}
 			searchBlockTags = blockTags;
 		});
-		RecipePreferenceRules rules = preferenceRulesSupplier.get();
+		if (!searchSession.isSearching())
+			refreshRecipeSearch(preferenceRulesSupplier.get());
+	}
+
+	private void refreshRecipeSearch(RecipePreferenceRules rules) {
 		if (searchSession.needsPreferenceRefresh(rules) || searchSession.needsIngredientRefresh()) {
 			rebuildDisplayedState(true);
 		}
+	}
+
+	void advanceRecipeSearchFrame() {
+		if (!searchSession.isSearching())
+			return;
+		RecipePreferenceRules rules = preferenceRulesSupplier.get();
+		refreshRecipeSearch(rules);
 		Optional<RecipeSearchSession.Result> completed;
 		try {
-			completed = searchSession.tick(rules);
+			completed = searchSession.advanceFrame(rules);
 		} catch (RuntimeException | LinkageError e) {
 			onRecipeSearchFailure(e);
 			return;

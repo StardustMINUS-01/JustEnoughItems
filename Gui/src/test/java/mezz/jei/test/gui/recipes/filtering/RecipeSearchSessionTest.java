@@ -113,21 +113,19 @@ public class RecipeSearchSessionTest {
 			Assertions.assertEquals(before, extractions.get(), "a true category alternative bypasses per-recipe extraction");
 			direct.request(state, RecipeFilterMode.ALL, RecipeSearchQuery.parse("-i:missing"));
 			int publications = 0;
-			int lastTick = 0;
 			int count = 0;
-			for (int tick = 1; tick < 1000 && direct.isSearching(); tick++) {
-				var result = direct.tick(RecipePreferenceRules.EMPTY);
+			for (int frame = 1; frame < 1000 && direct.isSearching(); frame++) {
+				var result = direct.advanceFrame(RecipePreferenceRules.EMPTY);
 				if (result.isPresent()) {
 					List<String> found = recipes(result.get().recipes());
 					Assertions.assertEquals(sourceRecipes.get().subList(0, found.size()), found);
 					Assertions.assertTrue(found.size() >= count);
-					count = found.size();
 					if (direct.isSearching()) {
-						Assertions.assertTrue(tick - lastTick >= 2);
+						Assertions.assertTrue(found.size() > count, "only publish new partial matches");
 						publications++;
 						releaseLastRow.countDown();
 					}
-					lastTick = tick;
+					count = found.size();
 				}
 				Thread.sleep(1);
 			}
@@ -138,7 +136,7 @@ public class RecipeSearchSessionTest {
 			if (Runtime.getRuntime().availableProcessors() >= 3)
 				Assertions.assertTrue(workers.size() > 1, "multiple background workers must scan the batches");
 			direct.request(state, RecipeFilterMode.ALL, RecipeSearchQuery.parse("i:missing | r:macerating"));
-			direct.tick(RecipePreferenceRules.EMPTY);
+			direct.advanceFrame(RecipePreferenceRules.EMPTY);
 			direct.request(state, RecipeFilterMode.ALL, RecipeSearchQuery.parse("r:missing"));
 			Assertions.assertTrue(await(direct).recipes().isEmpty());
 			failSearch.set(true);
@@ -182,7 +180,7 @@ public class RecipeSearchSessionTest {
 
 			release.set(new java.util.concurrent.CountDownLatch(1));
 			direct.request(state, RecipeFilterMode.ALL, RecipeSearchQuery.parse("i:missing"));
-			direct.tick(RecipePreferenceRules.EMPTY);
+			direct.advanceFrame(RecipePreferenceRules.EMPTY);
 			try {
 				Assertions.assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
 				direct.clear();
@@ -200,7 +198,7 @@ public class RecipeSearchSessionTest {
 				direct.request(multipleCategories, RecipeFilterMode.ALL, RecipeSearchQuery.parse("-i:missing"));
 				long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3);
 				while (partial.isEmpty() && System.nanoTime() < deadline) {
-					var update = direct.tick(RecipePreferenceRules.EMPTY);
+					var update = direct.advanceFrame(RecipePreferenceRules.EMPTY);
 					if (update.isPresent())
 						partial = update.get().recipes();
 					Thread.sleep(1);
@@ -225,7 +223,7 @@ public class RecipeSearchSessionTest {
 				long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3);
 				List<String> first = List.of();
 				while (first.isEmpty() && System.nanoTime() < deadline) {
-					var update = direct.tick(RecipePreferenceRules.EMPTY);
+					var update = direct.advanceFrame(RecipePreferenceRules.EMPTY);
 					if (update.isPresent())
 						first = recipes(update.get().recipes());
 					Thread.sleep(1);
@@ -259,7 +257,7 @@ public class RecipeSearchSessionTest {
 	private static mezz.jei.gui.recipes.filtering.RecipeSearchSession.Result await(mezz.jei.gui.recipes.filtering.RecipeSearchSession session) throws Exception {
 		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
 		while (System.nanoTime() < deadline) {
-			var result = session.tick(RecipePreferenceRules.EMPTY);
+			var result = session.advanceFrame(RecipePreferenceRules.EMPTY);
 			if (result.isPresent() && !session.isSearching())
 				return result.get();
 			Thread.sleep(1);

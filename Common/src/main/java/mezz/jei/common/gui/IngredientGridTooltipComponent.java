@@ -10,6 +10,8 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
 
+import org.joml.Matrix4fc;
+
 import java.util.List;
 
 public abstract class IngredientGridTooltipComponent<T> implements ClientTooltipComponent, TooltipComponent {
@@ -33,7 +35,7 @@ public abstract class IngredientGridTooltipComponent<T> implements ClientTooltip
 	private final int width;
 	private final int height;
 
-	private ImmutableRect2i area = ImmutableRect2i.EMPTY;
+	private RenderedBounds bounds = RenderedBounds.EMPTY;
 	private float scrollOffsetY;
 	private double mouseX;
 	private double mouseY;
@@ -83,12 +85,7 @@ public abstract class IngredientGridTooltipComponent<T> implements ClientTooltip
 
 		int contentX = x + BACKGROUND_PADDING;
 		int contentY = y + BACKGROUND_PADDING;
-		this.area = new ImmutableRect2i(
-			contentX,
-			contentY,
-			this.width - (2 * BACKGROUND_PADDING),
-			this.height - (2 * BACKGROUND_PADDING) - BOTTOM_PADDING
-		);
+		this.bounds = new RenderedBounds(x, y, this.width, this.height, guiGraphics.pose().last().pose());
 		int gridX = contentX + GRID_PADDING;
 		int gridY = contentY + GRID_PADDING;
 
@@ -180,11 +177,15 @@ public abstract class IngredientGridTooltipComponent<T> implements ClientTooltip
 	}
 
 	public boolean isMouseOver(double mouseX, double mouseY) {
-		return this.area.contains(mouseX, mouseY);
+		return this.bounds.contains(mouseX, mouseY);
+	}
+
+	public void clearRenderedBounds() {
+		this.bounds = RenderedBounds.EMPTY;
 	}
 
 	public boolean isMouseOverScrollbar(double mouseX, double mouseY) {
-		return this.scrollbar.isMouseOver(mouseX, mouseY);
+		return isMouseOver(mouseX, mouseY) && this.scrollbar.isMouseOver(bounds.toLocalX(mouseX), bounds.toLocalY(mouseY));
 	}
 
 	public boolean isDraggingScrollbar() {
@@ -192,9 +193,12 @@ public abstract class IngredientGridTooltipComponent<T> implements ClientTooltip
 	}
 
 	public boolean startScrollbarDrag(double mouseX, double mouseY) {
+		if (!isMouseOver(mouseX, mouseY)) {
+			return false;
+		}
 		Scrollbar.ScrollResult result = this.scrollbar.startDrag(
-			mouseX,
-			mouseY,
+			bounds.toLocalX(mouseX),
+			bounds.toLocalY(mouseY),
 			this.visibleRows,
 			this.maxRowOffset,
 			getScrollOffsetY()
@@ -206,8 +210,11 @@ public abstract class IngredientGridTooltipComponent<T> implements ClientTooltip
 	}
 
 	public boolean mouseDragged(double mouseY) {
+		if (bounds.isEmpty()) {
+			return false;
+		}
 		Scrollbar.ScrollResult result = this.scrollbar.dragTo(
-			mouseY,
+			bounds.toLocalY(mouseY),
 			this.visibleRows,
 			this.maxRowOffset,
 			getScrollOffsetY()
@@ -223,24 +230,46 @@ public abstract class IngredientGridTooltipComponent<T> implements ClientTooltip
 	}
 
 	protected int getIngredientIndexUnderMouse(double mouseX, double mouseY) {
-		if (this.area.getWidth() == 0 || this.area.getHeight() == 0) {
+		if (bounds.isEmpty()) {
 			return -1;
 		}
-		int localX = (int) mouseX - (this.area.getX() + GRID_PADDING);
-		int localY = (int) mouseY - (this.area.getY() + GRID_PADDING);
-		if (localX < 0 || localY < 0) {
-			return -1;
+		return bounds.getIngredientIndex(mouseX, mouseY, columns, visibleRows, getScrollPixelOffset(), ingredients.size());
+	}
+
+	record RenderedBounds(int x, int y, int width, int height, float scaleX, float scaleY, float translateX, float translateY) {
+		static final RenderedBounds EMPTY = new RenderedBounds(0, 0, 0, 0, 1, 1, 0, 0);
+
+		RenderedBounds(int x, int y, int width, int height, Matrix4fc pose) {
+			this(x, y, width, height, pose.m00(), pose.m11(), pose.m30(), pose.m31());
 		}
-		int column = localX / CELL_SIZE;
-		int row = (localY + getScrollPixelOffset()) / CELL_SIZE;
-		if (column >= this.columns || localY >= this.visibleRows * CELL_SIZE) {
-			return -1;
+
+		boolean isEmpty() {
+			return width == 0 || height == 0 || scaleX == 0 || scaleY == 0;
 		}
-		int index = (row * this.columns) + column;
-		if (index >= this.ingredients.size()) {
-			return -1;
+
+		double toLocalX(double screenX) {
+			return (screenX - translateX) / scaleX;
 		}
-		return index;
+
+		double toLocalY(double screenY) {
+			return (screenY - translateY) / scaleY;
+		}
+
+		boolean contains(double screenX, double screenY) {
+			double localX = toLocalX(screenX) - x;
+			double localY = toLocalY(screenY) - y;
+			return localX >= 0 && localX < width && localY >= 0 && localY < height;
+		}
+
+		int getIngredientIndex(double screenX, double screenY, int columns, int visibleRows, int scrollPixels, int count) {
+			double cellX = toLocalX(screenX) - x - BACKGROUND_PADDING - GRID_PADDING;
+			double cellY = toLocalY(screenY) - y - BACKGROUND_PADDING - GRID_PADDING;
+			if (!(cellX >= 0 && cellX < columns * CELL_SIZE && cellY >= 0 && cellY < visibleRows * CELL_SIZE)) {
+				return -1;
+			}
+			int index = (((int) cellY + scrollPixels) / CELL_SIZE) * columns + (int) cellX / CELL_SIZE;
+			return index < count ? index : -1;
+		}
 	}
 
 	protected T getIngredient(int index) {

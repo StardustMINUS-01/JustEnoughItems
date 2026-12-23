@@ -45,4 +45,8 @@ final class RecipeSlotTooltipPositioner implements ClientTooltipPositioner {
 	public ImmutableRect2i getTooltipArea() {
 		return this.tooltipArea;
 	}
+
+	public void clearTooltipArea() {
+		this.tooltipArea = ImmutableRect2i.EMPTY;
+	}
 }

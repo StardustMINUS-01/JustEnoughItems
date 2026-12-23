@@ -52,6 +52,7 @@ public final class PinnedTooltipRenderer {
 					area.height()
 				);
 			}
+			this.positioner.clearTooltipArea();
 			tooltip.draw(guiGraphics, this.anchorX, this.anchorY, this.positioner);
 		}
 		poseStack.popPose();

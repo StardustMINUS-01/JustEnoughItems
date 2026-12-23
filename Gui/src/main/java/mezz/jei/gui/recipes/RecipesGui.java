@@ -515,6 +515,7 @@ public class RecipesGui extends Screen implements IRecipesGui, IRecipeFocusSourc
 		if (minecraft == null) {
 			return;
 		}
+		navigationLogic.advanceRecipeSearchFrame();
 		boolean blocked = blocksRecipeHover(mouseX, mouseY);
 		var backgroundMouse = mezz.jei.gui.input.GuiHoverUtil.backgroundMouse(blocked, mouseX, mouseY);
 		int backgroundX = backgroundMouse.x(), backgroundY = backgroundMouse.y();

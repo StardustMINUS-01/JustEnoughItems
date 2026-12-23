@@ -181,20 +181,9 @@ public class ElementSearch implements IElementSearch {
 		}
 	}
 
-	@Override
-	public void collectSearchResults(ElementPrefixParser.TokenInfo tokenInfo, Consumer<IListElement<?>> consumer) {
-		String token = tokenInfo.token();
-		if (token.isEmpty())
-			return;
-		var selected = prefixedSearchables.get(tokenInfo.prefixInfo());
-		if (tokenInfo.prefixInfo() != noPrefix && selected != null && selected.getMode() != SearchMode.DISABLED) {
-			collectSearchResults(selected.getSearchStorage(), token, consumer);
-		} else {
-			for (var searchable : prefixedSearchables.values()) {
-				if (searchable.getMode() == SearchMode.ENABLED)
-					collectSearchResults(searchable.getSearchStorage(), token, consumer);
-			}
-		}
+	void collectRecipeMatches(String token, Collection<PrefixInfo<IListElementInfo<?>, IListElement<?>>> fields, Consumer<IListElement<?>> consumer) {
+		for (var field : fields)
+			collectSearchResults(prefixedSearchables.get(field).getSearchStorage(), token, consumer);
 	}
 
 	private static void collectSearchResults(ISearchStorage<IListElement<?>> storage, String token, Consumer<IListElement<?>> consumer) {

@@ -124,6 +124,9 @@ final class ConfigScreenClientTest {
 			)
 		);
 		if (filterConfig instanceof mezz.jei.common.config.IngredientFilterConfig nativeConfig) {
+			if (!List.of(List.of("search", "matching")).equals(valuePaths.get(nativeConfig.recipeSearchTooltips()))) {
+				problems.add("Recipe tooltip search must appear once under Search / Matching");
+			}
 			for (var value : nativeConfig.pinyinOptions().values()) {
 				if (!List.of(List.of("search", "pinyin")).equals(valuePaths.get(value))) {
 					problems.add(value.getEditorInfo().getName() + " must appear once under Search / Pinyin");

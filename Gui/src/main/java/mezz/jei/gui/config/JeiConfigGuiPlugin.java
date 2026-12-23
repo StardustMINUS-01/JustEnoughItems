@@ -121,20 +121,25 @@ public class JeiConfigGuiPlugin implements IConfigGuiPlugin {
 			var pinyin = addNestedCategory(search, "pinyin", "jei.config.client.search.pinyin");
 			nativeConfig.pinyinOptions().values().forEach(pinyin::addValue);
 		}
-		addNestedCategory(search, "matching", "jei.config.client.search.matching")
-			.addValues(List.of(
-				filterConfig.modNameSearchMode(),
-				filterConfig.tagSearchMode(),
-				filterConfig.tooltipSearchMode(),
-				filterConfig.colorSearchMode(),
-				filterConfig.resourceLocationSearchMode(),
-				filterConfig.creativeTabSearchMode(),
-				filterConfig.searchAdvancedTooltips(),
-				filterConfig.searchModIds(),
-				filterConfig.searchModAliases(),
-				filterConfig.searchShortModNames(),
-				filterConfig.searchIngredientAliases()
-			));
+		var matching = addNestedCategory(search, "matching", "jei.config.client.search.matching");
+		matching.addValues(List.of(
+			filterConfig.modNameSearchMode(),
+			filterConfig.tagSearchMode(),
+			filterConfig.tooltipSearchMode()
+		));
+		if (filterConfig instanceof mezz.jei.common.config.IngredientFilterConfig nativeConfig) {
+			matching.addValue(nativeConfig.recipeSearchTooltips());
+		}
+		matching.addValues(List.of(
+			filterConfig.colorSearchMode(),
+			filterConfig.resourceLocationSearchMode(),
+			filterConfig.creativeTabSearchMode(),
+			filterConfig.searchAdvancedTooltips(),
+			filterConfig.searchModIds(),
+			filterConfig.searchModAliases(),
+			filterConfig.searchShortModNames(),
+			filterConfig.searchIngredientAliases()
+		));
 		addNestedCategory(search, "colors", "jei.config.colors.colors")
 			.addValueByName("searchColors");
 	}

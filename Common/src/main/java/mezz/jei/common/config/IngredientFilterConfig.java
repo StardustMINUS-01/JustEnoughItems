@@ -35,6 +35,7 @@ public class IngredientFilterConfig implements IIngredientFilterConfig {
 
 	private final IConfigValue<SearchMode> modNameSearchMode;
 	private final IConfigValue<SearchMode> tooltipSearchMode;
+	private final IConfigValue<Boolean> recipeSearchTooltips;
 	private final IConfigValue<SearchMode> tagSearchMode;
 	private final IConfigValue<SearchMode> colorSearchMode;
 	private final IConfigValue<SearchMode> resourceLocationSearchMode;
@@ -56,6 +57,7 @@ public class IngredientFilterConfig implements IIngredientFilterConfig {
 			.build();
 		tooltipSearchMode = search.addEnum("tooltipSearchMode", SearchMode.ENABLED)
 			.build();
+		recipeSearchTooltips = search.addBoolean("recipeSearchTooltips", false).build();
 		colorSearchMode = search.addEnum("colorSearchMode", SearchMode.DISABLED)
 			.build();
 		resourceLocationSearchMode = search.addEnum("resourceLocationSearchMode", SearchMode.DISABLED)
@@ -83,6 +85,10 @@ public class IngredientFilterConfig implements IIngredientFilterConfig {
 	@Override
 	public IConfigValue<SearchMode> tooltipSearchMode() {
 		return tooltipSearchMode;
+	}
+
+	public IConfigValue<Boolean> recipeSearchTooltips() {
+		return recipeSearchTooltips;
 	}
 
 	@Override

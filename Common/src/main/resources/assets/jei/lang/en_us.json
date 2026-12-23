@@ -387,6 +387,8 @@
   "jei.config.client.search.tooltipSearchMode.enabled.description": "Match tooltip text from normal search text.",
   "jei.config.client.search.tooltipSearchMode.require_prefix.description": "Match tooltip text only when $ is typed first, like $damage.",
   "jei.config.client.search.tooltipSearchMode.disabled.description": "Do not search ingredient tooltips.",
+  "jei.config.client.search.recipeSearchTooltips": "Include Tooltips in Recipe Filters",
+  "jei.config.client.search.recipeSearchTooltips.description": "Include ingredient tooltips in ordinary recipe searches when tooltip search is enabled. When off, use $ to search tooltips explicitly.",
   "jei.config.client.search.colorSearchMode": "Search Color Names",
   "jei.config.client.search.colorSearchMode.description": "Search ingredients by their main color. Prefix: ^",
   "jei.config.client.search.colorSearchMode.enabled.description": "Match color names from normal search text.",
