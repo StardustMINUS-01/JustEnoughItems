@@ -24,6 +24,8 @@ import mezz.jei.library.recipes.collect.RecipeTypeData;
 import mezz.jei.library.recipes.collect.RecipeTypeDataMap;
 import mezz.jei.library.util.IngredientSupplierHelper;
 import mezz.jei.library.util.RecipeDebugUtil;
+import mezz.jei.common.recipes.IRecipeMaterialCacheInternal.VisibleRecipeLookup;
+import mezz.jei.library.focus.FocusGroup;
 import net.minecraft.resources.ResourceLocation;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -63,7 +65,7 @@ public class RecipeManagerInternal implements IIngredientVisibility.IListener {
 
 	private long visibilityRevision;
 	private final java.util.Map<RecipeType<?>, VisibleRecipes<?>> visibleLists = new java.util.HashMap<>();
-	private record VisibleRecipes<T>(List<T> visible, Set<T> registered) {}
+	private long visibleGeneration;
 
 	@Nullable
 	@Unmodifiable
@@ -145,7 +147,7 @@ public class RecipeManagerInternal implements IIngredientVisibility.IListener {
 		if (!addedRecipes.isEmpty()) {
 			recipeTypeData.addRecipes(addedRecipes);
 			recipeCategoriesVisibleCache = null;
-			visibleLists.clear();
+			clearVisibleRecipes();
 		}
 	}
 
@@ -207,7 +209,7 @@ public class RecipeManagerInternal implements IIngredientVisibility.IListener {
 
 	public void invalidateRecipeMaterials() {
 		recipeMaterialCache.invalidateAll();
-		visibleLists.clear();
+		clearVisibleRecipes();
 	}
 
 	public boolean isCategoryHidden(IRecipeCategory<?> recipeCategory, IFocusGroup focuses) {
@@ -289,30 +291,91 @@ public class RecipeManagerInternal implements IIngredientVisibility.IListener {
 		return categoryStream.sorted(this.recipeCategoryComparator);
 	}
 
-	@SuppressWarnings("unchecked")
+	private void clearVisibleRecipes() {
+		visibleLists.clear();
+		visibleGeneration++;
+	}
+
+	private static final class VisibleRecipes<T> {
+		final List<T> visible;
+		@Nullable
+		Set<T> registered;
+
+		VisibleRecipes(List<T> visible) {
+			this.visible = List.copyOf(visible);
+		}
+	}
+
 	<T> List<T> getVisibleRecipes(IRecipeCategory<T> category) {
-		var type = category.getRecipeType();
-		if (isRecipeTypeHidden(type))
-			return List.of();
-		var data = recipeTypeDataMap.get(type);
-		var focuses = mezz.jei.library.focus.FocusGroup.EMPTY;
-		var cached = (VisibleRecipes<T>) visibleLists.computeIfAbsent(type, ignored -> {
-			var seen = new java.util.HashSet<T>();
-			var visible = new ArrayList<T>();
-			for (T recipe : data.getRecipes()) {
-				if (seen.add(recipe) && !data.getHiddenRecipes().contains(recipe) && isRecipeVisible(data, recipe, focuses))
-					visible.add(recipe);
+		return createVisibleRecipeLookup(category).advance(Long.MAX_VALUE).orElseThrow();
+	}
+
+	<T> VisibleRecipeLookup<T> createVisibleRecipeLookup(IRecipeCategory<T> category) {
+		return new VisibleRecipeLookup<>() {
+			private long generation;
+			private int next;
+			private @Nullable Set<T> seen;
+			private @Nullable ArrayList<T> visible;
+
+			@Override
+			@SuppressWarnings("unchecked")
+			public Optional<List<T>> advance(long deadline) {
+				var type = category.getRecipeType();
+				if (isRecipeTypeHidden(type))
+					return Optional.of(List.of());
+				var data = recipeTypeDataMap.get(type);
+				var cached = (VisibleRecipes<T>) visibleLists.get(type);
+				if (cached == null) {
+					var recipes = data.getRecipes();
+					if (seen == null || generation != visibleGeneration) {
+						generation = visibleGeneration;
+						next = 0;
+						seen = HashSet.newHashSet(recipes.size());
+						visible = new ArrayList<>(recipes.size());
+					}
+					while (next < recipes.size()) {
+						T recipe = recipes.get(next++);
+						if (seen.add(recipe) && !data.getHiddenRecipes().contains(recipe) &&
+							isRecipeVisible(data, recipe, FocusGroup.EMPTY))
+							visible.add(recipe);
+						// Yield before freezing a large list if the scan consumed the frame budget.
+						if (deadline != Long.MAX_VALUE && ((next & 255) == 0 || next == recipes.size() && next > 256) &&
+							System.nanoTime() >= deadline)
+							return Optional.empty();
+					}
+					cached = new VisibleRecipes<>(visible);
+					cached.registered = seen;
+					visibleLists.put(type, cached);
+					seen = null;
+					visible = null;
+				}
+				return Optional.of(withAdditionalRecipes(category, data, cached));
 			}
-			return new VisibleRecipes<>(List.copyOf(visible), seen);
-		});
-		var extra = pluginManager.getAdditionalRecipes(category)
-			.filter(recipe -> !cached.registered.contains(recipe)).distinct()
-			.filter(recipe -> !data.getHiddenRecipes().contains(recipe) && isRecipeVisible(data, recipe, focuses)).toList();
-		if (extra.isEmpty())
+		};
+	}
+
+	private <T> List<T> withAdditionalRecipes(IRecipeCategory<T> category, RecipeTypeData<T> data, VisibleRecipes<T> cached) {
+		// Plugins can start returning recipes after a previous empty lookup.
+		var additional = pluginManager.getAdditionalRecipes(category).iterator();
+		if (!additional.hasNext()) {
+			cached.registered = null;
 			return cached.visible;
-		var result = new ArrayList<>(cached.visible);
-		result.addAll(extra);
-		return List.copyOf(result);
+		}
+		if (cached.registered == null)
+			cached.registered = new HashSet<>(data.getRecipes());
+		var seen = new HashSet<T>();
+		List<T> result = null;
+		while (additional.hasNext()) {
+			T recipe = additional.next();
+			if (!cached.registered.contains(recipe) && seen.add(recipe) && !data.getHiddenRecipes().contains(recipe) &&
+				isRecipeVisible(data, recipe, FocusGroup.EMPTY)
+			) {
+				if (result == null)
+					result = new ArrayList<>(cached.visible);
+				result.add(recipe);
+			}
+		}
+		return result == null ? cached.visible : List.copyOf(result);
 	}
 
 	public <T> Stream<T> getRecipesStream(RecipeType<T> recipeType, IFocusGroup focuses, boolean includeHidden) {
@@ -405,7 +468,7 @@ public class RecipeManagerInternal implements IIngredientVisibility.IListener {
 	public <V> void onIngredientVisibilityChanged(ITypedIngredient<V> ingredient, boolean visible) {
 		visibilityRevision++;
 		recipeCategoriesVisibleCache = null;
-		visibleLists.clear();
+		clearVisibleRecipes();
 	}
 
 	@Override
@@ -417,7 +480,7 @@ public class RecipeManagerInternal implements IIngredientVisibility.IListener {
 		if (contexts.contains(UidContext.Recipe)) {
 			visibilityRevision++;
 			recipeCategoriesVisibleCache = null;
-			visibleLists.clear();
+			clearVisibleRecipes();
 		}
 	}
 
@@ -437,13 +500,13 @@ public class RecipeManagerInternal implements IIngredientVisibility.IListener {
 		visibilityRevision++;
 		recipeCategorySortingSnapshot = null;
 		recipeCategoriesVisibleCache = null;
-		visibleLists.clear();
+		clearVisibleRecipes();
 	}
 
 	public void onRuntimeStopped() {
 		removeRecipeCategorySortingConfigChangeListener.run();
 		recipeMaterialCache.clear();
-		visibleLists.clear();
+		clearVisibleRecipes();
 	}
 
 	public <T> void hideRecipes(RecipeType<T> recipeType, Collection<T> recipes) {
@@ -453,7 +516,7 @@ public class RecipeManagerInternal implements IIngredientVisibility.IListener {
 		for (T recipe : recipes)
 			recipeMaterialCache.invalidate(recipeTypeData.getRecipeCategory(), recipe);
 		recipeCategoriesVisibleCache = null;
-		visibleLists.clear();
+		clearVisibleRecipes();
 	}
 
 	public <T> void unhideRecipes(RecipeType<T> recipeType, Collection<T> recipes) {
@@ -463,14 +526,14 @@ public class RecipeManagerInternal implements IIngredientVisibility.IListener {
 		for (T recipe : recipes)
 			recipeMaterialCache.invalidate(recipeTypeData.getRecipeCategory(), recipe);
 		recipeCategoriesVisibleCache = null;
-		visibleLists.clear();
+		clearVisibleRecipes();
 	}
 
 	public void hideRecipeCategory(RecipeType<?> recipeType) {
 		if (hiddenRecipeTypes.add(recipeType))
 			recipeMaterialCache.categoryVisibilityChanged();
 		recipeCategoriesVisibleCache = null;
-		visibleLists.clear();
+		clearVisibleRecipes();
 	}
 
 	public void unhideRecipeCategory(RecipeType<?> recipeType) {
@@ -478,7 +541,7 @@ public class RecipeManagerInternal implements IIngredientVisibility.IListener {
 		if (hiddenRecipeTypes.remove(recipeType))
 			recipeMaterialCache.categoryVisibilityChanged();
 		recipeCategoriesVisibleCache = null;
-		visibleLists.clear();
+		clearVisibleRecipes();
 	}
 
 	public <T> Optional<RecipeType<T>> getRecipeType(ResourceLocation recipeUid, Class<? extends T> recipeClass) {

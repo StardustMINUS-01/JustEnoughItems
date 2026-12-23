@@ -1,5 +1,6 @@
 package mezz.jei.gui.bookmarks.tree;
 
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import mezz.jei.gui.bookmarks.chain.RecipeChainDetails;
 import mezz.jei.gui.bookmarks.chain.RecipeChainInput;
 import mezz.jei.gui.bookmarks.chain.RecipeChainMath;
@@ -28,6 +29,7 @@ public final class RecipeTreeLayout {
 	private final Map<Integer, Integer> suppliers;
 	private final List<Node> roots = new ArrayList<>();
 	private List<Node> visible = List.of();
+	private final IntArrayList levelStarts = new IntArrayList();
 	private final Set<Integer> searchMatches = new HashSet<>();
 	private final Set<ResourceLocation> searchBranches = new HashSet<>();
 	private int nextSearchIndex;
@@ -234,7 +236,27 @@ public final class RecipeTreeLayout {
 			java.util.Objects.equals(node.target.metadata().recipeUid(), branch.recipeUid());
 	}
 	public Optional<Node> nodeAt(double x, double y) {
-		return visible.stream().filter(node -> x >= node.x && x < node.x + WIDTH && y >= node.y && y < node.y + node.height()).findFirst();
+		int level = (int) Math.floor(y / LEVEL_STEP);
+		if (level < 0 || level >= levelStarts.size() - 1)
+			return Optional.empty();
+		int low = levelStarts.getInt(level), high = levelStarts.getInt(level + 1);
+		while (low < high) {
+			int mid = (low + high) >>> 1;
+			Node node = visible.get(mid);
+			if (x < node.x)
+				high = mid;
+			else if (x >= node.x + WIDTH)
+				low = mid + 1;
+			else
+				return y < node.y + node.height() ? Optional.of(node) : Optional.empty();
+		}
+		return Optional.empty();
+	}
+
+	// Include children one level below the viewport for connections crossing its lower edge.
+	int levelStart(double y, int offset) {
+		int level = (int) Math.clamp(Math.floor(y / LEVEL_STEP) + offset, 0, levelStarts.size() - 1);
+		return levelStarts.getInt(level);
 	}
 
 	public boolean toggle(Node node) {
@@ -281,16 +303,19 @@ public final class RecipeTreeLayout {
 	private void relayout() {
 		nextSearchIndex = 0;
 		List<Node> nodes = new ArrayList<>(roots);
-		int levels = 0;
+		// Breadth-first order keeps each depth contiguous, with siblings packed left to right.
+		levelStarts.clear();
 		for (int i = 0; i < nodes.size(); i++) {
 			Node node = nodes.get(i);
+			if (node.depth == levelStarts.size())
+				levelStarts.add(i);
 			nodes.addAll(node.visibleChildren());
 			node.layoutChild = 0;
-			levels = Math.max(levels, node.depth + 1);
 		}
+		levelStarts.add(nodes.size());
 		width = 0;
 		height = 0;
-		double[] nextX = new double[levels];
+		double[] nextX = new double[levelStarts.size() - 1];
 		// Pack each depth independently. Align parents to their first child so sibling connectors stay ordered.
 		// An explicit traversal stack keeps both work and storage linear, including very deep chains.
 		ArrayDeque<Node> path = new ArrayDeque<>();

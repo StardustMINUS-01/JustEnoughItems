@@ -26,7 +26,9 @@ import java.util.Optional;
 public class BookmarkPanelProjection {
 	private final BookmarkList bookmarkList;
 	private final IngredientGridWithNavigation contents;
-	private @Nullable PanelSnapshotKey panelSnapshotKey;
+	private int layoutVersion;
+	private long bookmarkVersion;
+	private int firstItemIndex;
 	private @Nullable PanelSnapshot panelSnapshot;
 
 	public BookmarkPanelProjection(BookmarkList bookmarkList, IngredientGridWithNavigation contents) {
@@ -55,43 +57,25 @@ public class BookmarkPanelProjection {
 	}
 
 	private PanelSnapshot getPanelSnapshot() {
-		List<IngredientListSlot> visibleSlots = this.contents.getSlots().toList();
-		List<ImmutableRect2i> pageAreas = visibleSlots.stream()
-			.map(IngredientListSlot::getArea)
-			.toList();
-		List<VisibleSlotKey> visibleContentKeys = visibleSlots.stream()
-			.map(BookmarkPanelProjection::createVisibleSlotKey)
-			.toList();
-		PanelSnapshotKey key = new PanelSnapshotKey(
-			bookmarkList.getChangeVersion(),
-			this.contents.getUsableColumnCount(),
-			this.contents.getFirstItemIndex(),
-			pageAreas,
-			visibleContentKeys
-		);
-		if (!key.equals(panelSnapshotKey) || panelSnapshot == null) {
-			panelSnapshotKey = key;
-			panelSnapshot = createPanelSnapshot(visibleSlots, pageAreas, key);
+		int layout = contents.getLayoutVersion();
+		long version = bookmarkList.getChangeVersion();
+		int first = contents.getFirstItemIndex();
+		if (panelSnapshot == null || layoutVersion != layout || bookmarkVersion != version || firstItemIndex != first) {
+			panelSnapshot = createPanelSnapshot(first);
+			layoutVersion = layout;
+			bookmarkVersion = version;
+			firstItemIndex = first;
 		}
 		return panelSnapshot;
 	}
 
-	private PanelSnapshot createPanelSnapshot(
-		List<IngredientListSlot> visibleSlots,
-		List<ImmutableRect2i> pageAreas,
-		PanelSnapshotKey key
-	) {
-		List<Integer> usableColumnsPerRow = this.contents.getUsableColumnsPerRow();
-		List<BookmarkDisplaySlot<IBookmark>> displaySlots = this.bookmarkList.getDisplaySlots(
-			this.contents.getUsableColumnCount(),
-			usableColumnsPerRow
-		);
-		int firstDisplaySlotIndex = key.firstItemIndex();
-		List<BookmarkPanelLayout.PanelSlot<IBookmark>> projectedPanelSlots = createProjectedPanelSlots(
-			displaySlots,
-			pageAreas,
-			key
-		);
+	private PanelSnapshot createPanelSnapshot(int firstDisplaySlotIndex) {
+		var visibleSlots = contents.getSlots().toList();
+		var pageAreas = visibleSlots.stream().map(IngredientListSlot::getArea).toList();
+		int columns = contents.getUsableColumnCount();
+		List<Integer> usableColumnsPerRow = contents.getUsableColumnsPerRow();
+		var displaySlots = bookmarkList.getDisplaySlots(columns, usableColumnsPerRow);
+		var projectedPanelSlots = BookmarkPanelLayout.createPagePanelSlots(displaySlots, pageAreas, firstDisplaySlotIndex);
 		int gridLeftX = pageAreas.stream()
 			.mapToInt(ImmutableRect2i::getX)
 			.min()
@@ -109,19 +93,11 @@ public class BookmarkPanelProjection {
 			displaySlots,
 			pageAreas,
 			firstDisplaySlotIndex,
-			key.columns(),
+			columns,
 			usableColumnsPerRow,
 			rowSlots
 		);
 		return new PanelSnapshot(panelSlots, projectedPanelSlots, groupPanelSlots, rowSlots, boundaryConnections);
-	}
-
-	static <T> List<BookmarkPanelLayout.PanelSlot<T>> createProjectedPanelSlots(
-		List<BookmarkDisplaySlot<T>> displaySlots,
-		List<ImmutableRect2i> pageAreas,
-		PanelSnapshotKey key
-	) {
-		return BookmarkPanelLayout.createPagePanelSlots(displaySlots, pageAreas, key.firstItemIndex());
 	}
 
 	static <T> BoundaryConnections calculateBoundaryConnections(
@@ -193,7 +169,6 @@ public class BookmarkPanelProjection {
 	}
 
 	void clearPanelSnapshot() {
-		panelSnapshotKey = null;
 		panelSnapshot = null;
 	}
 
@@ -262,14 +237,6 @@ public class BookmarkPanelProjection {
 			.or(() -> Optional.ofNullable(displaySlotByBookmark.get(bookmark)));
 	}
 
-	private static VisibleSlotKey createVisibleSlotKey(IngredientListSlot slot) {
-		int bookmarkIdentity = slot.getOptionalElement()
-			.flatMap(IElement::getBookmark)
-			.map(System::identityHashCode)
-			.orElse(0);
-		return new VisibleSlotKey(slot.getArea(), bookmarkIdentity);
-	}
-
 	static List<BookmarkPanelLayout.RowSlot<IBookmark>> toRowSlots(List<GroupPanelSlot> slots) {
 		return slots.stream()
 			.map(BookmarkPanelProjection::toRowSlot)
@@ -281,18 +248,6 @@ public class BookmarkPanelProjection {
 	}
 
 	record GroupPanelSlot(IBookmark bookmark, int groupId, ImmutableRect2i area) {
-	}
-
-	record VisibleSlotKey(ImmutableRect2i area, int bookmarkIdentity) {
-	}
-
-	record PanelSnapshotKey(
-		long sourceVersion,
-		int columns,
-		int firstItemIndex,
-		List<ImmutableRect2i> slotAreas,
-		List<VisibleSlotKey> visibleContentKeys
-	) {
 	}
 
 	record PanelSnapshot(

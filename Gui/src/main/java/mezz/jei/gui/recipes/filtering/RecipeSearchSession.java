@@ -197,21 +197,27 @@ public final class RecipeSearchSession {
 		void advance(long deadline, boolean initial) {
 			int first = next;
 			while (!done() && (first == next || System.nanoTime() < deadline)) {
-				var category = ranked.get(next++);
+				var category = ranked.get(next);
 				boolean excluded = false;
 				if (nativeBackend) {
-					var condition = query.compileForCategory(category, () -> catalysts.computeIfAbsent(category, key -> recipeManager.createRecipeCatalystLookup(key.getRecipeType()).get().toList()), text, matcher);
-					conditions.put(category, condition);
+					var condition = conditions.computeIfAbsent(category, c -> query.compileForCategory(c,
+						() -> catalysts.computeIfAbsent(c, key -> recipeManager.createRecipeCatalystLookup(key.getRecipeType()).get().toList()), text, matcher));
 					excluded = condition.constant() && !condition.always();
 				}
 				if (!excluded || mode.filtersPreference() && preferred == null) {
-					var focused = page.capture(category);
+					var captured = page.capture(category, deadline);
+					if (captured.isEmpty())
+						break;
+					var focused = captured.get();
 					if (!excluded)
 						source.add(focused);
 					if (mode.filtersPreference() && preferred == null)
 						preferences.add(focused);
 				}
+				next++;
 			}
+			if (first == next && !done())
+				return;
 			// Preference resolution compares all categories, so retain the slices until its input is complete.
 			if (mode.filtersPreference() && preferred == null && !done())
 				return;
@@ -398,6 +404,8 @@ public final class RecipeSearchSession {
 		for (var wave : waves)
 			wave.traversal.cancel();
 		waves.clear();
+		if (capture != null)
+			page.cancelCapture();
 		capture = null;
 		visibleMatches = 0;
 		publishedMatchCount = -1;

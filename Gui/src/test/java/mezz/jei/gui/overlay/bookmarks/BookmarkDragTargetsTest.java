@@ -39,6 +39,20 @@ public class BookmarkDragTargetsTest {
 	private static final int SLOT_SIZE = 18;
 
 	@Test
+	public void laterPageGapsUseTheFirstMatchingElementInTheFullList() {
+		var bookmarks = java.util.stream.IntStream.range(0, 400).mapToObj(i -> new FakeBookmark()).toArray(FakeBookmark[]::new);
+		bookmarks[399] = bookmarks[350];
+		var slots = java.util.stream.IntStream.range(0, 40)
+			.mapToObj(i -> i == 38 ? emptySlot(i) : occupiedSlot(i, bookmarks[360 + i])).toList();
+
+		var targets = BookmarkDragTarget.createSlotTargets(slots, elements(bookmarks), bookmarks[0]);
+
+		assertEquals(360, targets.getFirst().index());
+		assertEquals(349, targets.get(38).index());
+		assertEquals(350, targets.getLast().index());
+	}
+
+	@Test
 	public void occupiedSlotsUseTheirPositionInTheFullBookmarkList() {
 		FakeBookmark earlierPage = new FakeBookmark();
 		FakeBookmark first = new FakeBookmark();

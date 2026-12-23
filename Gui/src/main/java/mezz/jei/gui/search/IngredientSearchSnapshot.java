@@ -108,7 +108,7 @@ public final class IngredientSearchSnapshot implements BiPredicate<ITypedIngredi
 				continue;
 			var parsed = parser.parseToken(token);
 			if (parsed.isEmpty()) {
-				terms.put(token, new TermMatches("", List.of(), new long[0], true, null));
+				terms.put(token, new TermMatches("", List.of(), new long[0], true, null, 0));
 				continue;
 			}
 			var info = parsed.get();
@@ -136,7 +136,7 @@ public final class IngredientSearchSnapshot implements BiPredicate<ITypedIngredi
 				indexed = false;
 				hits = new long[0];
 			}
-			terms.put(token, new TermMatches(info.token(), fields, hits, indexed, pinyin));
+			terms.put(token, new TermMatches(info.token(), fields, hits, indexed, pinyin, countHits(hits)));
 		}
 	}
 
@@ -144,6 +144,22 @@ public final class IngredientSearchSnapshot implements BiPredicate<ITypedIngredi
 	public long @Nullable [] getMaterialBits(String token) {
 		var term = terms.get(token);
 		return term != null && term.indexed ? term.hits : null;
+	}
+
+	// Keep the original sort weight: only sparse terms need an exact count.
+	private static int countHits(long[] words) {
+		int hits = 0;
+		for (long word : words) {
+			hits += Long.bitCount(word);
+			if (hits > 512)
+				break;
+		}
+		return hits;
+	}
+
+	public int getMaterialHitWeight(String token) {
+		var term = terms.get(token);
+		return term != null && term.indexed ? term.hitCount : Integer.MAX_VALUE;
 	}
 
 	public boolean hasNativeIds() {
@@ -216,5 +232,5 @@ public final class IngredientSearchSnapshot implements BiPredicate<ITypedIngredi
 		}
 	}
 	private record CandidateTerm(IngredientKey ingredient, String token) {}
-	record TermMatches(String token, List<PrefixInfo<IListElementInfo<?>, IListElement<?>>> fields, long[] hits, boolean indexed, @Nullable PinyinQuery pinyin) {}
+	record TermMatches(String token, List<PrefixInfo<IListElementInfo<?>, IListElement<?>>> fields, long[] hits, boolean indexed, @Nullable PinyinQuery pinyin, int hitCount) {}
 }

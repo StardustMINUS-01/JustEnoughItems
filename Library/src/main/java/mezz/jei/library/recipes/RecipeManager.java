@@ -220,6 +220,11 @@ public class RecipeManager implements IRecipeManager, IRecipeVisibility, IRecipe
 	}
 
 	@Override
+	public <T> VisibleRecipeLookup<T> createVisibleRecipeLookup(IRecipeCategory<T> category) {
+		return internal.createVisibleRecipeLookup(category);
+	}
+
+	@Override
 	public int getRegisteredRecipeCount(IRecipeCategory<?> category) {
 		return internal.getRegisteredRecipeCount(category);
 	}

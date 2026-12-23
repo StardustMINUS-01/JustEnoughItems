@@ -600,10 +600,16 @@ public final class RecipeTreeScreen extends Screen {
 		graphics.pose().translate(panX, panY, 0);
 		graphics.pose().scale((float) zoom, (float) zoom, 1);
 		if (tree != null) {
-			for (var node : tree.nodes()) {
-				drawConnection(graphics, node);
+			var nodes = tree.nodes();
+			int start = tree.levelStart((TOP - panY) / zoom, 0);
+			double bottom = (height - panY) / zoom;
+			int connectionEnd = tree.levelStart(bottom, 2);
+			for (int i = start; i < connectionEnd; i++) {
+				drawConnection(graphics, nodes.get(i));
 			}
-			for (var node : tree.nodes()) {
+			int end = tree.levelStart(bottom, 1);
+			for (int i = start; i < end; i++) {
+				var node = nodes.get(i);
 				if (visible(node)) {
 					drawNode(graphics, node, node == hoveredNode && isOverExpandToggle(node, mouseX, mouseY));
 				}
@@ -786,11 +792,13 @@ public final class RecipeTreeScreen extends Screen {
 			preview.draw(graphics, area, mouseX, mouseY, sidebarContentAt(mouseX, mouseY) && area.contains(mouseX, mouseY));
 		}
 		int contentTop = TOP + 26 + previewHeight() - sidebarScroll;
-		for (var cell : sidebarLayout().cells()) {
+		var layout = sidebarLayout();
+		for (int i = layout.firstCellAtOrBelow(TOP + 24 - contentTop - 22); i < layout.cells().size(); i++) {
+			var cell = layout.cells().get(i);
 			int x = left + 6 + cell.x();
 			int y = contentTop + cell.y();
-			if (y + 22 < TOP + 24 || y >= height) {
-				continue;
+			if (y >= height) {
+				break;
 			}
 			SummaryEntry entry = cell.entry();
 			if (entry.stack() == null) {

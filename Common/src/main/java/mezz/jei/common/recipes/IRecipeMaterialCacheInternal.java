@@ -1,6 +1,7 @@
 package mezz.jei.common.recipes;
 
 import java.util.List;
+import java.util.Optional;
 import mezz.jei.api.ingredients.IIngredientSupplier;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import mezz.jei.api.recipe.RecipeIngredientRole;
@@ -23,6 +24,13 @@ public interface IRecipeMaterialCacheInternal {
 	List<IRecipeCategory<?>> getRegisteredCategories();
 
 	<T> List<T> getVisibleRecipes(IRecipeCategory<T> category);
+
+	/** Client-thread lookup. An empty optional means the same category needs another frame. */
+	interface VisibleRecipeLookup<T> {
+		Optional<List<T>> advance(long deadline);
+	}
+
+	<T> VisibleRecipeLookup<T> createVisibleRecipeLookup(IRecipeCategory<T> category);
 
 	int getRegisteredRecipeCount(IRecipeCategory<?> category);
 

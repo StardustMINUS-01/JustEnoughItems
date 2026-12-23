@@ -77,24 +77,13 @@ final class CompactRecipeIndex<T> {
 			for (var term : branch) {
 				if (term.excluded() || (term.scope() == RecipeSearchQuery.Scope.RECIPE || term.canMatchResourceId()))
 					continue;
-				long[] words = snapshot.getMaterialBits(term.ingredientToken());
-				if (words != null && count(words) <= 512)
+				if (snapshot.getMaterialHitWeight(term.ingredientToken()) <= 512)
 					selective = true;
 			}
 			if (!selective)
 				return false;
 		}
 		return true;
-	}
-
-	private static int count(long[] words) {
-		int hits = 0;
-		for (long word : words) {
-			hits += Long.bitCount(word);
-			if (hits > 512)
-				break;
-		}
-		return hits;
 	}
 
 	BitSet match(BitSet candidates, RecipeSearchQuery residual, IngredientSearchSnapshot snapshot, Runnable checkpoint) {
@@ -108,7 +97,7 @@ final class CompactRecipeIndex<T> {
 				var words = material ? snapshot.getMaterialBits(term.ingredientToken()) : null;
 				if (material && words == null)
 					return null;
-				terms.add(new Term(term, words, words == null || term.excluded() ? Integer.MAX_VALUE : count(words)));
+				terms.add(new Term(term, words, words == null || term.excluded() ? Integer.MAX_VALUE : snapshot.getMaterialHitWeight(term.ingredientToken())));
 				requiresMaterial |= material && !term.excluded() && !term.canMatchResourceId();
 			}
 			terms.sort(Comparator.comparingInt(Term::count));
@@ -130,11 +119,14 @@ final class CompactRecipeIndex<T> {
 					withoutMaterials.andNot(pathHits);
 				else
 					withoutMaterials.and(pathHits);
-				boolean sparse = remaining.cardinality() >= 1024 && !term.excluded() && entry.count <= 512;
-				if (term.scope() == RecipeSearchQuery.Scope.INPUT || term.scope() == RecipeSearchQuery.Scope.ALL)
-					pathHits.or(inputs.matches(entry.hits, remaining, sparse, term.ingredientToken(), snapshot, checkpoint));
-				if (term.scope() == RecipeSearchQuery.Scope.OUTPUT || term.scope() == RecipeSearchQuery.Scope.ALL)
-					pathHits.or(outputs.matches(entry.hits, remaining, sparse, term.ingredientToken(), snapshot, checkpoint));
+				if (term.scope() != RecipeSearchQuery.Scope.RECIPE) {
+					int size = remaining.cardinality();
+					boolean sparse = size >= 1024 && !term.excluded() && entry.count <= 512;
+					if (term.scope() == RecipeSearchQuery.Scope.INPUT || term.scope() == RecipeSearchQuery.Scope.ALL)
+						pathHits.or(inputs.matches(entry.hits, remaining, size, sparse, term.ingredientToken(), snapshot, checkpoint));
+					if (term.scope() == RecipeSearchQuery.Scope.OUTPUT || term.scope() == RecipeSearchQuery.Scope.ALL)
+						pathHits.or(outputs.matches(entry.hits, remaining, size, sparse, term.ingredientToken(), snapshot, checkpoint));
+				}
 				if (term.excluded())
 					remaining.andNot(pathHits);
 				else

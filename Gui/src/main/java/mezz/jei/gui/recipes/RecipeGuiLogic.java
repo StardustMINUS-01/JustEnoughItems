@@ -216,7 +216,8 @@ public class RecipeGuiLogic implements IRecipeGuiLogic {
 	}
 
 	private void applySearchResult(RecipeSearchSession.Result result, boolean notify) {
-		IRecipeCategory<?> selected = state.getFocusedRecipes().getRecipeCategory();
+		var previous = state.getFocusedRecipes();
+		IRecipeCategory<?> selected = previous.getRecipeCategory();
 		int recipeIndex = state.getRecipeIndex();
 		int recipesPerPage = state.getRecipesPerPage();
 		double scrollAnchor = state.getScrollState().getRecipeAnchor();
@@ -225,7 +226,8 @@ public class RecipeGuiLogic implements IRecipeGuiLogic {
 		this.state = new ProjectedLookupState(unfilteredState, result.recipes());
 		this.state.moveToRecipeCategory(selected);
 		this.state.setRecipesPerPage(recipesPerPage);
-		if (displayedSearchRevision == result.revision() && state.getFocusedRecipes().getRecipeCategory() == selected) {
+		boolean sameCategory = displayedSearchRevision == result.revision() && state.getFocusedRecipes().getRecipeCategory() == selected;
+		if (sameCategory) {
 			LookupStatePositionUtil.restoreRecipeIndex(state, recipeIndex);
 			pendingScrollAnchor = scrollAnchor;
 		}
@@ -235,7 +237,8 @@ public class RecipeGuiLogic implements IRecipeGuiLogic {
 			pendingSearchPosition = null;
 		}
 		if (notify) {
-			clearLayoutCache();
+			if (!sameCategory || previous.getRecipes() != state.getFocusedRecipes().getRecipes())
+				clearLayoutCache();
 			stateListener.onStateChange();
 			if (pendingSearchPosition == null)
 				updateCurrentNavigationEntry();

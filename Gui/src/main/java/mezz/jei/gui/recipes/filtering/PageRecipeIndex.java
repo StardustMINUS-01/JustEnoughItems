@@ -64,20 +64,22 @@ final class PageRecipeIndex<T> {
 		return source == recipes || source.isEmpty() || source instanceof Rows<?> rows && rows.source == recipes;
 	}
 
-	private BitSet candidates(List<?> source) {
+	private BitSet candidates(List<?> source, int skip, int limit) {
+		int end = limit < 0 ? source.size() : Math.min(source.size(), skip + limit);
 		var bits = new BitSet();
-		if (source == recipes)
-			bits.set(0, recipes.size());
-		else if (source instanceof Rows<?> rows && rows.source == recipes) {
-			for (int row : rows.ids)
-				bits.set(row);
+		if (source == recipes) {
+			if (skip < end)
+				bits.set(skip, end);
+		} else if (source instanceof Rows<?> rows && rows.source == recipes) {
+			for (int i = skip; i < end; i++)
+				bits.set(rows.ids[i]);
 		} else if (!source.isEmpty())
 			return null;
 		return bits;
 	}
 
 	IFocusedRecipes<T> includeDynamic(List<?> previous) {
-		var bits = candidates(previous);
+		var bits = candidates(previous, 0, -1);
 		if (bits == null)
 			return new StaticFocusedRecipes<>(index.category, recipes);
 		bits.or(dynamic);
@@ -107,27 +109,18 @@ final class PageRecipeIndex<T> {
 			var found = new BitSet();
 			for (int id = hits.nextSetBit(0); id >= 0; id = hits.nextSetBit(id + 1))
 				found.set(pageById[id]);
-			var pending = (BitSet) dynamic.clone();
+			var pending = end < dynamic.length() ? dynamic.get(0, end) : (BitSet) dynamic.clone();
 			pending.clear(0, skip);
-			if (end < pending.length())
-				pending.clear(end, pending.length());
 			return new Selection(found, pending);
 		}
-		var visible = candidates(source);
+		var visible = candidates(source, skip, limit);
 		if (visible == null)
 			return null;
-		for (int i = visible.nextSetBit(0); skip > 0 && i >= 0; i = visible.nextSetBit(i + 1), skip--)
-			visible.clear(i);
-		if (limit >= 0) {
-			int end = visible.nextSetBit(0);
-			for (int i = 0; end >= 0 && i < limit; i++)
-				end = visible.nextSetBit(end + 1);
-			if (end >= 0)
-				visible.clear(end, visible.length());
+		var pending = dynamic.isEmpty() ? new BitSet() : (BitSet) visible.clone();
+		if (!dynamic.isEmpty()) {
+			pending.and(dynamic);
+			visible.andNot(dynamic);
 		}
-		var pending = (BitSet) visible.clone();
-		pending.and(dynamic);
-		visible.andNot(dynamic);
 		if (exact)
 			return new Selection(visible, pending);
 		BitSet candidates = visible;
@@ -176,19 +169,27 @@ final class PageRecipeIndex<T> {
 			if (blocks == 0)
 				return project(found);
 			var chunks = new AtomicReferenceArray<BitSet>(blocks);
-			Supplier<List<T>> prefix = () -> {
-				var hits = (BitSet) found.clone();
-				for (int b = 0; b < blocks; b++) {
-					int start = next + b * batchSize;
-					var chunk = chunks.get(b);
-					if (chunk == null) {
-						hits.clear(pending[start], recipes.size());
-						break;
+			// The client polls while the worker can request the final snapshot concurrently.
+			Supplier<List<T>> prefix = new Supplier<>() {
+				private int merged;
+				private List<T> snapshot;
+
+				@Override
+				public synchronized List<T> get() {
+					int previous = merged;
+					while (merged < blocks) {
+						var chunk = chunks.get(merged);
+						if (chunk == null)
+							break;
+						int start = next + merged * batchSize;
+						for (int j = chunk.nextSetBit(0); j >= 0; j = chunk.nextSetBit(j + 1))
+							found.set(pending[start + j]);
+						merged++;
 					}
-					for (int j = chunk.nextSetBit(0); j >= 0; j = chunk.nextSetBit(j + 1))
-						hits.set(pending[start + j]);
+					if (snapshot == null || merged != previous)
+						snapshot = project(merged == blocks ? found : found.get(0, pending[next + merged * batchSize]));
+					return snapshot;
 				}
-				return project(hits);
 			};
 			publish.accept(prefix);
 			var nextBlock = new java.util.concurrent.atomic.AtomicInteger();

@@ -1036,7 +1036,9 @@ public class BookmarkOverlay implements IRecipeFocusSource, IBookmarkOverlay {
 	}
 
 	boolean isMouseOverVisibleGroupPanelArea(double mouseX, double mouseY) {
-		return !isSmoothScrolling() || calculateGroupPanelClipArea(this.contents.getIngredientGridArea()).contains(mouseX, mouseY);
+		var grid = contents.getIngredientGridArea();
+		return isSmoothScrolling() ? calculateGroupPanelClipArea(grid).contains(mouseX, mouseY)
+			: grid.contains(mouseX + GROUP_PANEL_WIDTH, mouseY);
 	}
 
 	ImmutableRect2i getDefaultGroupControlArea() {

@@ -41,10 +41,27 @@ public final class RecipeTreeSidebarLayout<T> {
 	public int height() { return height; }
 	public List<Cell<T>> cells() { return cells; }
 
+	int firstCellAtOrBelow(double y) {
+		int low = 0, high = cells.size();
+		while (low < high) {
+			int mid = (low + high) >>> 1;
+			if (cells.get(mid).y() < y)
+				low = mid + 1;
+			else
+				high = mid;
+		}
+		return low;
+	}
+
 	public Optional<T> entryAt(double x, double y) {
-		return cells.stream().filter(cell -> x >= cell.x() && x < cell.x() + cell.width() &&
-			y >= cell.y() && y < cell.y() + cell.height())
-			.map(Cell::entry).findFirst();
+		for (int i = firstCellAtOrBelow(Math.floor(y / PITCH) * PITCH); i < cells.size(); i++) {
+			var cell = cells.get(i);
+			if (cell.y() > y || cell.x() > x)
+				break;
+			if (x < cell.x() + cell.width() && y < cell.y() + cell.height())
+				return Optional.of(cell.entry());
+		}
+		return Optional.empty();
 	}
 
 	public record Cell<T>(T entry, int x, int y, int width, int height) {}

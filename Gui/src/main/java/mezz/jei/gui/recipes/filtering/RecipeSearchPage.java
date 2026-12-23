@@ -4,6 +4,9 @@ import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.gui.search.DynamicRecipeMaterialCache;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import mezz.jei.gui.recipes.lookups.IFocusedRecipes;
+import mezz.jei.gui.recipes.lookups.FocusedRecipes;
+import org.jetbrains.annotations.Nullable;
+import java.util.Optional;
 import mezz.jei.gui.recipes.lookups.ILookupState;
 import mezz.jei.gui.recipes.lookups.StaticFocusedRecipes;
 import java.util.ArrayList;
@@ -46,11 +49,24 @@ final class RecipeSearchPage {
 
 	int order(IRecipeCategory<?> category) { return slots.get(category).order; }
 
-	IFocusedRecipes<?> capture(IRecipeCategory<?> category) {
+	private @Nullable FocusedRecipes<?> pending;
+
+	void cancelCapture() {
+		pending = null;
+	}
+
+	Optional<IFocusedRecipes<?>> capture(IRecipeCategory<?> category, long deadline) {
 		var slot = slots.get(category);
-		if (slot.focused == null)
-			slot.focused = freeze(state.getFocusedRecipes(category));
-		return slot.focused;
+		if (slot.focused == null) {
+			var focused = pending == null ? state.getFocusedRecipes(category) : pending;
+			if (focused instanceof FocusedRecipes<?> lookup && !lookup.advanceCapture(deadline)) {
+				pending = lookup;
+				return Optional.empty();
+			}
+			pending = null;
+			slot.focused = freeze(focused);
+		}
+		return Optional.of(slot.focused);
 	}
 
 	private static <T> IFocusedRecipes<T> freeze(IFocusedRecipes<T> focused) {

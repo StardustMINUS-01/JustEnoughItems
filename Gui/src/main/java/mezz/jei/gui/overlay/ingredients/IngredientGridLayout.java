@@ -11,8 +11,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.Set;
 
 public final class IngredientGridLayout {
@@ -67,22 +65,6 @@ public final class IngredientGridLayout {
 		return slotLayouts.size() - blocked;
 	}
 
-	public static int calculateUsableColumnCount(
-		ImmutableRect2i area,
-		Set<ImmutableRect2i> exclusionAreas,
-		@Nullable ImmutablePoint2i mouseExclusionPoint
-	) {
-		List<SlotLayout> slotLayouts = calculateSlots(area, exclusionAreas, mouseExclusionPoint, 0);
-		return slotLayouts.stream()
-			.filter(slotLayout -> !slotLayout.blocked())
-			.findFirst()
-			.map(first -> (int) slotLayouts.stream()
-				.filter(slotLayout -> !slotLayout.blocked())
-				.filter(slotLayout -> slotLayout.area().getY() == first.area().getY())
-				.count())
-			.orElse(0);
-	}
-
 	public static List<SlotLayout> calculateSlots(
 		ImmutableRect2i area,
 		Set<ImmutableRect2i> exclusionAreas,
@@ -104,13 +86,23 @@ public final class IngredientGridLayout {
 	}
 
 	public static List<Integer> getUsableColumnsPerRow(ImmutableRect2i area, Set<ImmutableRect2i> exclusionAreas, @Nullable ImmutablePoint2i mouseExclusionPoint) {
-		Map<Integer, Integer> usableByRow = new LinkedHashMap<>();
-		for (SlotLayout slot : calculateSlots(area, exclusionAreas, mouseExclusionPoint, 0)) {
-			if (!slot.blocked()) {
-				usableByRow.merge(slot.area().y(), 1, Integer::sum);
+		return getUsableColumnsPerRow(calculateSlots(area, exclusionAreas, mouseExclusionPoint, 0));
+	}
+
+	static List<Integer> getUsableColumnsPerRow(List<SlotLayout> slots) {
+		List<Integer> rows = new ArrayList<>();
+		int y = 0;
+		for (var slot : slots) {
+			if (slot.blocked())
+				continue;
+			if (rows.isEmpty() || slot.area().y() != y) {
+				y = slot.area().y();
+				rows.add(1);
+			} else {
+				rows.set(rows.size() - 1, rows.getLast() + 1);
 			}
 		}
-		return List.copyOf(usableByRow.values());
+		return List.copyOf(rows);
 	}
 
 	private static boolean isSlotBlocked(

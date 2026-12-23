@@ -31,6 +31,10 @@ class TreeSidebarLayoutTest {
 	void findsHoveredEntry() {
 		var layout = layout(72, "#input", "a", "b");
 		assertEquals("b", layout.entryAt(26, 26).orElseThrow());
+		assertEquals("#input", layout.entryAt(24, 23.99).orElseThrow());
+		assertEquals("b", layout.entryAt(24, 24).orElseThrow());
+		assertTrue(layout.entryAt(24, 44).isEmpty());
+		assertTrue(layout.entryAt(0, -0.1).isEmpty());
 		assertEquals("#input", layout.entryAt(50, 5).orElseThrow());
 		assertTrue(layout.entryAt(22, 26).isEmpty());
 		assertTrue(layout.entryAt(50, 26).isEmpty());

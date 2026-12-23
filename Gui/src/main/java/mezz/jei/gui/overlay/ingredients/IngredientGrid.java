@@ -58,6 +58,7 @@ public class IngredientGrid implements IIngredientGrid {
 	private ImmutablePoint2i mouseExclusionPoint;
 	private ImmutableRect2i area = ImmutableRect2i.EMPTY;
 	private int visibleSlotCount = 0;
+	private List<Integer> usableColumnsPerRow = List.of();
 	private int smoothScrollRowPixelOffset = 0;
 	private @Nullable IElement<?> selectedElement;
 
@@ -107,16 +108,16 @@ public class IngredientGrid implements IIngredientGrid {
 	}
 
 	public int getUsableColumnCount() {
-		return IngredientGridLayout.calculateUsableColumnCount(
-			this.area,
-			this.guiExclusionAreas,
-			this.mouseExclusionPoint
-		);
+		return usableColumnsPerRow.isEmpty() ? 0 : usableColumnsPerRow.getFirst();
 	}
 
 	@Override
 	public List<Integer> getUsableColumnsPerRow() {
-		return IngredientGridLayout.getUsableColumnsPerRow(area, guiExclusionAreas, mouseExclusionPoint);
+		return usableColumnsPerRow;
+	}
+
+	int getLayoutVersion() {
+		return ingredientListRenderer.getLayoutVersion();
 	}
 
 	@Override
@@ -138,10 +139,6 @@ public class IngredientGrid implements IIngredientGrid {
 		this.area = gridArea;
 		this.guiExclusionAreas = guiExclusionAreas;
 		this.mouseExclusionPoint = mouseExclusionPoint;
-		this.visibleSlotCount = IngredientGridLayout.calculateAvailableSlotCount(
-			this.area,
-			this.guiExclusionAreas
-		);
 		updateSlots(0);
 	}
 
@@ -155,6 +152,13 @@ public class IngredientGrid implements IIngredientGrid {
 			this.mouseExclusionPoint,
 			smoothScrollRowPixelOffset
 		);
+		if (smoothScrollRowPixelOffset == 0) {
+			usableColumnsPerRow = IngredientGridLayout.getUsableColumnsPerRow(slotLayouts);
+			// A drag hides its slot without changing pagination capacity.
+			visibleSlotCount = mouseExclusionPoint == null
+				? usableColumnsPerRow.stream().mapToInt(Integer::intValue).sum()
+				: IngredientGridLayout.calculateAvailableSlotCount(area, guiExclusionAreas);
+		}
 		for (IngredientGridLayout.SlotLayout slotLayout : slotLayouts) {
 			ImmutableRect2i slotArea = slotLayout.area();
 			IngredientListSlot ingredientListSlot = new IngredientListSlot(

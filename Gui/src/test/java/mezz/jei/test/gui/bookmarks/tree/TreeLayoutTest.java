@@ -485,6 +485,8 @@ class TreeLayoutTest {
 	private static void assertNoOverlap(RecipeTreeLayout tree) {
 		for (int i = 0; i < tree.nodes().size(); i++) {
 			var a = tree.nodes().get(i);
+			assertSame(a, tree.nodeAt(a.x() + 0.5, a.y() + 0.5).orElseThrow());
+			assertTrue(tree.nodeAt(a.x(), a.y() + a.height()).isEmpty());
 			if (a.parent() != null) {
 				assertTrue(a.y() > a.parent().y() + a.parent().height());
 			}

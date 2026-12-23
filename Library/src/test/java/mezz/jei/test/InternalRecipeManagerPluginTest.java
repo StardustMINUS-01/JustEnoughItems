@@ -120,6 +120,7 @@ public class InternalRecipeManagerPluginTest {
 		manager.addRecipes(beta, List.of("beta recipe"));
 		manager.addRecipes(gamma, List.of("gamma recipe"));
 		var dynamicName = new java.util.concurrent.atomic.AtomicReference<>("dynamic recipe");
+		var extras = new java.util.ArrayList<String>();
 		manager.addPlugins(List.of(new IRecipeManagerPlugin() {
 			@Override
 			public <V> List<RecipeType<?>> getRecipeTypes(IFocus<V> focus) {
@@ -140,6 +141,8 @@ public class InternalRecipeManagerPluginTest {
 			@Override
 			public <T> List<T> getRecipes(IRecipeCategory<T> category) {
 				RecipeType<T> type = category.getRecipeType();
+				if (type.equals(alpha))
+					return extras.stream().<T>map(type.getRecipeClass()::cast).toList();
 				if (type.equals(dynamic)) {
 					return List.of(type.getRecipeClass().cast(dynamicName.get()));
 				}
@@ -151,8 +154,12 @@ public class InternalRecipeManagerPluginTest {
 		assertEquals(List.of("dynamic recipe"), publicManager.getVisibleRecipes(dynamicCategory));
 		dynamicName.set("changed recipe");
 		assertEquals(List.of("changed recipe"), publicManager.getVisibleRecipes(dynamicCategory));
+		extras.addAll(List.of(new String("alpha recipe"), "extra", "extra"));
+		assertEquals(List.of("alpha recipe", "extra"), publicManager.getVisibleRecipes(alphaCategory));
+		extras.removeAll(List.of("extra"));
 		manager.hideRecipes(alpha, List.of("alpha recipe"));
 		assertTrue(publicManager.getVisibleRecipes(alphaCategory).isEmpty());
+		extras.clear();
 		manager.unhideRecipes(alpha, List.of("alpha recipe"));
 		assertEquals(List.of("alpha recipe"), publicManager.getVisibleRecipes(alphaCategory));
 		ITypedIngredient<TestIngredient> ingredient = typedIngredient(ingredientManager, INPUT);
@@ -175,6 +182,15 @@ public class InternalRecipeManagerPluginTest {
 				new RecipeCategoriesLookup(manager, ingredientManager).limitFocus(uses).includeHidden().get().toList());
 			assertEquals(List.of(dynamicCategory, betaCategory),
 				new RecipeCategoriesLookup(manager, ingredientManager).limitFocus(uses).limitTypes(List.of(beta, dynamic)).get().toList());
+
+			var rows = java.util.stream.IntStream.range(0, 1024).mapToObj(i -> "row" + i).toList();
+			manager.addRecipes(alpha, rows);
+			var lookup = publicManager.createVisibleRecipeLookup(alphaCategory);
+			assertTrue(lookup.advance(Long.MIN_VALUE).isEmpty());
+			manager.hideRecipes(alpha, List.of("alpha recipe"));
+			assertTrue(lookup.advance(Long.MIN_VALUE).isEmpty());
+			assertEquals(rows, lookup.advance(Long.MAX_VALUE).orElseThrow());
+			assertEquals(rows, publicManager.getVisibleRecipes(alphaCategory));
 		} finally {
 			manager.onRuntimeStopped();
 		}

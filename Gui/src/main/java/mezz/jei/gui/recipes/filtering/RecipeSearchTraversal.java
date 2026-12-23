@@ -397,7 +397,13 @@ final class RecipeSearchTraversal {
 		target.add(frozenMatches(currentCategory, rows));
 	}
 
+	private List<IFocusedRecipes<?>> lastResults = List.of();
+	private int lastProgress = -1;
+
 	public List<IFocusedRecipes<?>> getResults() {
+		int current = progress();
+		if (current == lastProgress)
+			return lastResults;
 		var published = results;
 		List<?> partial = List.of();
 		while (published != null && publishedBatches < published.length()) {
@@ -421,8 +427,9 @@ final class RecipeSearchTraversal {
 		var focused = new ArrayList<>(immediate);
 		focused.addAll(completed);
 		addCurrentCategory(focused, partial);
-		focused.sort(java.util.Comparator.comparingInt(group -> page.order(group.getRecipeCategory())));
-		return List.copyOf(focused);
+		// The session orders categories once across all waves.
+		lastProgress = current;
+		return lastResults = List.copyOf(focused);
 	}
 
 	@SuppressWarnings("unchecked")

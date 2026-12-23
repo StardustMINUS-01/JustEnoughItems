@@ -70,8 +70,13 @@ final class RecipePathIndex {
 			return;
 		boolean[] accepted = new boolean[namespaces.length];
 		String left = colon < 0 ? token : token.substring(0, colon);
-		for (int i = 0; i < accepted.length; i++)
+		boolean anyNamespace = false;
+		for (int i = 0; i < accepted.length; i++) {
 			accepted[i] = colon < 0 ? namespaces[i].contains(left) : namespaces[i].endsWith(left);
+			anyNamespace |= accepted[i];
+		}
+		if (!anyNamespace && (mod || colon >= 0))
+			return;
 		String pattern = colon < 0 ? token : token.substring(colon + 1);
 		boolean ascii = pattern.chars().allMatch(c -> c < 128);
 		if (!ascii)

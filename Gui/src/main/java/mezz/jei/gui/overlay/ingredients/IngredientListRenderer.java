@@ -67,6 +67,7 @@ public class IngredientListRenderer {
 	}
 
 	public void clear() {
+		layoutVersion++;
 		borderVertices.clear();
 		slots.clear();
 		renderElementsByType.clear();

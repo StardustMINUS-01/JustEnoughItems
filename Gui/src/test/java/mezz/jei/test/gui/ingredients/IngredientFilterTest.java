@@ -29,6 +29,8 @@ import mezz.jei.gui.recipes.filtering.RecipeFilterMode;
 import mezz.jei.gui.favorites.preferences.RecipePreferenceRules;
 import mezz.jei.gui.recipes.lookups.ILookupState;
 import mezz.jei.gui.recipes.lookups.StaticFocusedRecipes;
+import mezz.jei.gui.recipes.lookups.FocusedRecipes;
+import mezz.jei.api.recipe.IFocusGroup;
 import mezz.jei.test.gui.fixtures.RecipeLayoutTestFixtures.TestRecipeCategory;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.IRecipeManager;
@@ -481,6 +483,30 @@ class IngredientFilterTest {
 			assertEquals(List.of(second, first, third), seen);
 			var completed = awaitResult(session, result);
 			assertEquals(List.of(first, second, third), completed.recipes().stream().map(group -> group.getRecipeCategory()).toList());
+
+			var emptyFocus = proxy(IFocusGroup.class, (p, m, a) -> m.getName().equals("isEmpty"));
+			var slicedManager = (IRecipeManager) Proxy.newProxyInstance(IRecipeManager.class.getClassLoader(),
+				new Class<?>[]{IRecipeManager.class, IRecipeMaterialCacheInternal.class}, (p, m, a) -> {
+					if (!m.getName().equals("createVisibleRecipeLookup"))
+						throw new AssertionError(m);
+					int value = a[0] == first ? 1 : 2;
+					var calls = new AtomicInteger();
+					return (IRecipeMaterialCacheInternal.VisibleRecipeLookup<Integer>) deadline -> {
+						assertEquals(owner, Thread.currentThread());
+						return calls.incrementAndGet() == 1 ? Optional.empty() : Optional.of(List.of(value));
+					};
+				});
+			var sliced = proxy(ILookupState.class, (p, m, a) -> switch (m.getName()) {
+				case "getRecipeCategories" -> List.of(first, second);
+				case "getFocusedRecipes" -> FocusedRecipes.create(emptyFocus, slicedManager, (TestRecipeCategory) a[0]);
+				default -> throw new AssertionError(m);
+			});
+			var query = RecipeSearchQuery.parse("r:test");
+			assertTrue(session.request(sliced, RecipeFilterMode.ALL, query, RecipePreferenceRules.EMPTY, first).isEmpty());
+			session.cancel();
+			var restarted = session.request(sliced, RecipeFilterMode.ALL, query, RecipePreferenceRules.EMPTY, second);
+			assertEquals(List.of(1, 2), awaitResult(session, restarted).recipes().stream()
+				.flatMap(group -> group.getRecipes().stream()).toList());
 		} finally {
 			session.clear();
 		}
@@ -569,7 +595,9 @@ class IngredientFilterTest {
 				case "createRecipeCatalystLookup" -> catalysts;
 				case "getCachedDynamicMaterials" -> null;
 				case "getRecipeIngredients" -> {
-					assertTrue((int) a[1] >= 512);
+					// A large mixed page can serve the first batch before its index is ready.
+					if ((int) a[1] < 512)
+						yield (int) a[1] == 0 ? distinct : ordinary;
 					workers.add(Thread.currentThread());
 					java.util.concurrent.locks.LockSupport.parkNanos(100_000L);
 					yield ordinary;
@@ -593,6 +621,9 @@ class IngredientFilterTest {
 			assertEquals(List.of(0), runIndexedQuery(session, full, "i:stone o:dirt"));
 			assertEquals(1, handled.get(), "only the surviving intersection needs a material check");
 			assertEquals(rows.subList(0, 512), runIndexedQuery(session, full, "smelt"));
+			assertTrue(runIndexedQuery(session, full, "r:@absent").isEmpty());
+			assertTrue(runIndexedQuery(session, full, "r:&absent:smelting").isEmpty());
+			assertEquals(rows.subList(0, 512), runIndexedQuery(session, full, "r:smelting"));
 			for (int i = 0; i < 5; i++) {
 				session.resetView();
 				var visible = List.of(rows.get(400 + i), rows.get(0), rows.get(400 + i));
@@ -612,6 +643,29 @@ class IngredientFilterTest {
 			for (String query : List.of("i", "ir", "iro", "iron"))
 				runIndexedQuery(session, typing, query);
 			assertEquals(before + 1, captures.get());
+			// The first batch ends inside a mix of repeated static rows and dynamic rows.
+			var interleaved = new ArrayList<Integer>();
+			for (int i = 512; i < rows.size(); i++) {
+				interleaved.add(rows.get(1));
+				interleaved.add(rows.get(i));
+				interleaved.add(rows.get(0));
+			}
+			var expected = interleaved.stream().filter(row -> row != 0).toList();
+			var mixedPage = page.apply(interleaved);
+			var result = session.request(mixedPage, RecipeFilterMode.ALL, RecipeSearchQuery.parse("o:stone"), RecipePreferenceRules.EMPTY);
+			long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+			while (session.isSearching() && System.nanoTime() < deadline) {
+				result = session.advanceFrame(RecipePreferenceRules.EMPTY);
+				if (result.isPresent() && !result.get().recipes().isEmpty()) {
+					var prefix = result.get().recipes().getFirst().getRecipes();
+					assertEquals(expected.subList(0, prefix.size()), prefix);
+				}
+				Thread.sleep(1);
+			}
+			assertFalse(session.isSearching());
+			assertEquals(expected, result.orElseThrow().recipes().getFirst().getRecipes());
+			assertEquals(interleaved, runIndexedQuery(session, mixedPage, "i:stone"));
+			assertEquals(expected, runIndexedQuery(session, mixedPage, "i:stone o:stone"));
 			var dynamic = rows.subList(512, 1512);
 			assertEquals(dynamic, runIndexedQuery(session, page.apply(dynamic), "i:stone"));
 			if (Runtime.getRuntime().availableProcessors() >= 3)

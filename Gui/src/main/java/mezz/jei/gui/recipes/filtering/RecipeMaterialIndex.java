@@ -264,9 +264,9 @@ final class RecipeMaterialIndex {
 		return id >>> 6 < bits.length && (bits[id >>> 6] & 1L << id) != 0;
 	}
 
-	BitSet matches(long[] regular, BitSet candidates, boolean sparse, String token, IngredientSearchSnapshot snapshot, Runnable checkCancelled) {
+	BitSet matches(long[] regular, BitSet candidates, int candidateCount, boolean sparse, String token, IngredientSearchSnapshot snapshot, Runnable checkCancelled) {
 		long[] cached = hasOrphans() ? orphans.cachedWords(token, snapshot, maxMaterial) : regular;
-		if (candidates.cardinality() <= 256) {
+		if (candidateCount <= 256) {
 			var found = new BitSet();
 			var tested = new BitSet();
 			var matched = new BitSet();

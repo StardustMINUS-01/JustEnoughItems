@@ -22,7 +22,6 @@ import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -100,42 +99,10 @@ public class BookmarkPanelProjectionTest {
 		List<ImmutableRect2i> pageAreas = IntStream.range(0, 45)
 			.mapToObj(index -> new ImmutableRect2i(index * 18, 0, 18, 18))
 			.toList();
-		BookmarkPanelProjection.PanelSnapshotKey key = new BookmarkPanelProjection.PanelSnapshotKey(
-			0,
-			9,
-			55,
-			pageAreas,
-			List.of()
-		);
-
-		List<BookmarkPanelLayout.PanelSlot<String>> projected = BookmarkPanelProjection.createProjectedPanelSlots(
-			displaySlots,
-			pageAreas,
-			key
-		);
+		var projected = BookmarkPanelLayout.createPagePanelSlots(displaySlots, pageAreas, 55);
 
 		assertEquals(List.of("first", "second"), projected.stream().map(BookmarkPanelLayout.PanelSlot::item).toList());
 		assertEquals(pageAreas.subList(0, 2), projected.stream().map(BookmarkPanelLayout.PanelSlot::area).toList());
-	}
-
-	@Test
-	public void panelSnapshotKeyChangesWhenSmoothScrollMovesSlotAreas() {
-		BookmarkPanelProjection.PanelSnapshotKey first = new BookmarkPanelProjection.PanelSnapshotKey(
-			0,
-			9,
-			55,
-			List.of(new ImmutableRect2i(0, 0, 18, 18)),
-			List.of()
-		);
-		BookmarkPanelProjection.PanelSnapshotKey partiallyScrolled = new BookmarkPanelProjection.PanelSnapshotKey(
-			0,
-			9,
-			55,
-			List.of(new ImmutableRect2i(0, -6, 18, 18)),
-			List.of()
-		);
-
-		assertNotEquals(first, partiallyScrolled);
 	}
 
 	@Test

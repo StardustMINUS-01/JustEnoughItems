@@ -614,6 +614,11 @@ public class IngredientGridWithNavigation implements IIngredientListOverlayConte
 		this.ingredientGrid.setSlotVisualsResolver(slotVisualsResolver);
 	}
 
+	public int getLayoutVersion() {
+		updateLayoutIfDirty();
+		return ingredientGrid.getLayoutVersion();
+	}
+
 	public int getUsableColumnCount() {
 		updateLayoutIfDirty();
 		return this.ingredientGrid.getUsableColumnCount();
